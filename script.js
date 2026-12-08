@@ -1,0 +1,1847 @@
+const loading = document.querySelector("#loading");
+const error = document.querySelector("#error");
+const savedNote = document.querySelector("#saved-note");
+const hero = document.querySelector("#hero");
+const later = document.querySelector("#later");
+const list = document.querySelector("#list");
+const statusLine = document.querySelector("#status-line");
+const themeBar = document.querySelector("#theme");
+
+const title = document.querySelector("#title");
+const vehicle = document.querySelector("#vehicle");
+const boosterLineEl = document.querySelector("#booster-line");
+const routeLine = document.querySelector("#route");
+const pill = document.querySelector("#pill");
+const meta = document.querySelector("#meta");
+const brief = document.querySelector("#brief");
+const when = document.querySelector("#when");
+const desc = document.querySelector("#desc");
+const more = document.querySelector("#more");
+const watch = document.querySelector("#watch");
+const shot = document.querySelector("#shot");
+const photo = document.querySelector("#photo");
+
+const countNote = document.querySelector("#count-note");
+const missionNow = document.querySelector("#mission-now");
+const missionNote = document.querySelector("#mission-note");
+const daysEl = document.querySelector("#days");
+const hoursEl = document.querySelector("#hours");
+const minutesEl = document.querySelector("#minutes");
+const secondsEl = document.querySelector("#seconds");
+const openNext = document.querySelector("#open-next");
+const detail = document.querySelector("#detail");
+const detailTitle = document.querySelector("#detail-title");
+const detailStatus = document.querySelector("#detail-status");
+const detailWhen = document.querySelector("#detail-when");
+const detailUntil = document.querySelector("#detail-until");
+const detailShot = document.querySelector("#detail-shot");
+const detailPhoto = document.querySelector("#detail-photo");
+const detailBrief = document.querySelector("#detail-brief");
+const detailSteps = document.querySelector("#detail-steps");
+const detailMission = document.querySelector("#detail-mission");
+const detailDesc = document.querySelector("#detail-desc");
+const detailFlight = document.querySelector("#detail-flight");
+const detailLanding = document.querySelector("#detail-landing");
+const detailWatchNote = document.querySelector("#detail-watch-note");
+const detailWatch = document.querySelector("#detail-watch");
+const detailInfo = document.querySelector("#detail-info");
+const detailRocketName = document.querySelector("#detail-rocket-name");
+const detailRocketDesc = document.querySelector("#detail-rocket-desc");
+const detailSize = document.querySelector("#detail-size");
+const detailStats = document.querySelector("#detail-stats");
+const detailRocket = document.querySelector("#detail-rocket");
+const eyebrow = document.querySelector("#eyebrow");
+const outcomeEl = document.querySelector("#outcome");
+const count = document.querySelector("#count");
+const laterTitle = document.querySelector("#later-title");
+const detailResult = document.querySelector("#detail-result");
+const viewBar = document.querySelector("#view");
+const whenSection = document.querySelector("#when-section");
+const settings = document.querySelector("#settings");
+const settingsOpen = document.querySelector("#settings-open");
+const settingsPanel = document.querySelector("#settings-panel");
+const settingsClear = document.querySelector("#settings-clear");
+const whenChoices = document.querySelector("#when-choices");
+const whoChoices = document.querySelector("#who-choices");
+const whereChoices = document.querySelector("#where-choices");
+const rocketChoices = document.querySelector("#rocket-choices");
+const audienceBar = document.querySelector("#audience");
+const detailAudience = document.querySelector("#detail-audience");
+const listNote = document.querySelector(".list-note");
+const empty = document.querySelector("#empty");
+const detailRocketLink = document.querySelector("#detail-rocket-link");
+
+let launches = [];
+let pastError = false;
+let savedList = false;
+let view = "upcoming";
+let nextLaunch = null;
+let openLaunch = null;
+let choice = { when: "all", who: new Set(), where: new Set(), rocket: new Set() };
+let audience = "plain";
+
+try {
+  const saved = localStorage.getItem("launch-audience");
+  if (saved === "plain" || saved === "technical") audience = saved;
+  const savedView = localStorage.getItem("launch-view");
+  if (savedView === "upcoming" || savedView === "inflight" || savedView === "past") view = savedView;
+} catch (error) {
+  audience = "plain";
+}
+
+function isPlain() {
+  return audience === "plain";
+}
+
+function statusClass(name) {
+  const label = name.toLowerCase();
+  if (label.includes("fail") || label.includes("hold") || label.includes("scrub")) return "hold";
+  if (label.includes("success") || label.includes("go")) return "go";
+  if (label.includes("flight")) return "go";
+  return "tbd";
+}
+
+function clockPassed(launch) {
+  return Boolean(launch.net) && new Date(launch.net).getTime() <= Date.now() - 60 * 1000;
+}
+
+function outcomeOf(launch) {
+  const name = String(launch.status || "").toLowerCase();
+  if (name.includes("partial")) return "partial";
+  if (name.includes("fail")) return "failure";
+  if (name.includes("success")) return "success";
+  if (name.includes("in flight")) return "inflight";
+  if (launch.group !== "past" && clockPassed(launch) && (name.includes("go") || launch.live)) return "unconfirmed";
+  if (launch.group === "past") return "past";
+  return "upcoming";
+}
+
+function phaseOf(launch) {
+  const outcome = outcomeOf(launch);
+  if (outcome === "inflight" || outcome === "unconfirmed") return "inflight";
+  if (outcome === "upcoming") return "upcoming";
+  return "past";
+}
+
+function catalog() {
+  return launches.filter((launch) => phaseOf(launch) === view);
+}
+
+function landingState(launch) {
+  const booster = launch.booster;
+  if (!booster) return "none";
+  if (booster.landingSuccess === true) return "landed";
+  if (booster.landingSuccess === false) return "missed";
+  if (booster.landingAttempt === false) return "none";
+  if (booster.landingAttempt === true || landingKind(booster)) return "pending";
+  return "none";
+}
+
+function landingClause(launch) {
+  const state = landingState(launch);
+  const outcome = outcomeOf(launch);
+  if (state === "landed") return isPlain() ? "The booster landed." : "Booster landing succeeded.";
+  if (state === "missed") return isPlain() ? "The booster did not land." : "Booster landing failed.";
+  if (state !== "pending") return "";
+  if (outcome === "inflight") return isPlain() ? "There is no word yet on the booster landing." : "Landing result not reported.";
+  return isPlain() ? "A landing result was not reported." : "Landing result not reported.";
+}
+
+function resultSentence(launch) {
+  const outcome = outcomeOf(launch);
+  const landing = landingClause(launch);
+  const reason = String(launch.failReason || "").trim();
+  const detail = String(launch.statusDetail || "").trim();
+  if (outcome === "inflight") {
+    const marks = flightMarks(launch);
+    if (marks.length) {
+      const here = marks.filter((event) => event.state === "now").pop();
+      const next = marks.find((event) => event.state === "ahead");
+      const hereText = here ? `${isPlain() ? "Right now" : "Now"}: ${eventWords(here)}.` : "";
+      const nextText = next
+        ? `Next: ${eventWords(next)}.`
+        : (isPlain() ? "The planned steps are finished." : "Planned events are complete.");
+      return [liftoffPhrase(launch), hereText, nextText].filter(Boolean).join(" ");
+    }
+    const lead = isPlain()
+      ? "It did launch, and the mission is still going."
+      : "Liftoff confirmed. The mission is in flight.";
+    return [liftoffPhrase(launch), lead, landing, isPlain() ? "" : detail].filter(Boolean).join(" ");
+  }
+  if (outcome === "unconfirmed") {
+    return isPlain()
+      ? "The liftoff time has passed. There is no word yet on whether it actually launched."
+      : "The planned liftoff time has passed. Launch Library has not confirmed liftoff.";
+  }
+  if (outcome === "success") {
+    const lead = isPlain()
+      ? "The launch worked. The rocket got what it was carrying onto the planned path."
+      : detail || "Launch successful.";
+    return [lead, landing].filter(Boolean).join(" ");
+  }
+  if (outcome === "failure") {
+    const lead = isPlain() ? "The launch failed." : "Launch failed.";
+    return [lead, reason || (isPlain() ? "" : detail), landing].filter(Boolean).join(" ");
+  }
+  if (outcome === "partial") {
+    const lead = isPlain() ? "Part of the mission worked, and part did not." : "Partial failure.";
+    return [lead, reason || (isPlain() ? "" : detail), landing].filter(Boolean).join(" ");
+  }
+  if (outcome === "past") return [detail || launch.status, landing].filter(Boolean).join(" ");
+  return "";
+}
+
+function shortResult(launch) {
+  const outcome = outcomeOf(launch);
+  if (outcome === "inflight") return "In flight";
+  if (outcome === "unconfirmed") return isPlain() ? "No word yet" : "Unconfirmed";
+  if (outcome === "success") return isPlain() ? "Succeeded" : "Success";
+  if (outcome === "failure") return isPlain() ? "Failed" : "Failure";
+  if (outcome === "partial") return isPlain() ? "Partly worked" : "Partial";
+  return launch.status || "Finished";
+}
+
+function progressSteps(launch) {
+  const outcome = outcomeOf(launch);
+  const landing = landingState(launch);
+  const flew = outcome === "inflight" || outcome === "success" || outcome === "past";
+  const steps = [];
+  if (outcome === "unconfirmed") {
+    steps.push({ state: "now", text: isPlain() ? "Liftoff is not confirmed yet." : "Liftoff not confirmed." });
+  } else if (outcome === "failure" || outcome === "partial") {
+    steps.push({ state: "done", text: isPlain() ? "The launch was attempted." : "Launch attempted." });
+  } else if (flew) {
+    steps.push({ state: "done", text: isPlain() ? "It launched." : "Liftoff confirmed." });
+  } else {
+    steps.push({ state: "ahead", text: isPlain() ? "It has not launched." : "Awaiting liftoff." });
+  }
+  if (landing !== "none") {
+    if (landing === "landed") steps.push({ state: "done", text: isPlain() ? "The booster landed." : "Booster landing succeeded." });
+    else if (landing === "missed") steps.push({ state: "done", text: isPlain() ? "The booster did not land." : "Booster landing failed." });
+    else if (outcome === "inflight" || outcome === "unconfirmed") steps.push({ state: "now", text: isPlain() ? "The booster landing has not been reported yet." : "Landing result not reported." });
+    else steps.push({ state: "done", text: isPlain() ? "No landing result was reported." : "Landing result not reported." });
+  }
+  if (outcome === "inflight") steps.push({ state: "now", text: isPlain() ? "The mission is still in progress." : "Mission in flight." });
+  else if (outcome === "success") steps.push({ state: "done", text: isPlain() ? "The mission succeeded." : "Mission success." });
+  else if (outcome === "failure") steps.push({ state: "done", text: isPlain() ? "The mission failed." : "Mission failure." });
+  else if (outcome === "partial") steps.push({ state: "done", text: isPlain() ? "The mission partly worked." : "Partial failure." });
+  else if (outcome === "past") steps.push({ state: "done", text: launch.status || (isPlain() ? "The mission is finished." : "Mission complete.") });
+  else if (outcome === "unconfirmed") steps.push({ state: "ahead", text: isPlain() ? "How the mission went is not in yet." : "Mission result not reported." });
+  else steps.push({ state: "ahead", text: isPlain() ? "The mission has not started." : "Mission not started." });
+  return steps;
+}
+
+function sortForView(items) {
+  const copy = items.slice();
+  copy.sort((a, b) => new Date(a.net) - new Date(b.net));
+  if (view !== "upcoming") copy.reverse();
+  return copy;
+}
+
+function placeLine(launch) {
+  return [launch.pad, launch.location].filter(Boolean).join(", ");
+}
+
+function metaLine(launch) {
+  const orbit = isPlain() ? (orbitGuide(launch.orbit)?.short || usableOrbit(launch.orbit)) : launch.orbit;
+  return [launch.provider, placeLine(launch), orbit].filter(Boolean).join(" · ");
+}
+
+function timeIsExact(launch) {
+  const precision = String(launch.precision || "MIN").toUpperCase();
+  return precision === "MIN" || precision === "SEC" || precision === "MINUTE" || precision === "SECOND";
+}
+
+function zoneParts(date, timeZone) {
+  return {
+    day: date.toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      timeZone
+    }),
+    clock: date.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone
+    })
+  };
+}
+
+function splitName(name) {
+  const pieces = String(name || "").split("|").map((part) => part.trim()).filter(Boolean);
+  if (pieces.length < 2) return { mission: name || "Upcoming launch", vehicle: "" };
+  return { vehicle: pieces[0], mission: pieces.slice(1).join(" · ") };
+}
+
+function fillWhen(node, launch) {
+  node.replaceChildren();
+  const start = new Date(launch.net);
+  const eastern = zoneParts(start, "America/New_York");
+  if (!timeIsExact(launch)) {
+    const note = document.createElement("p");
+    note.className = "unscheduled";
+    note.textContent = `${eastern.day} · time not set`;
+    node.appendChild(note);
+    return;
+  }
+
+  const end = launch.windowEnd ? new Date(launch.windowEnd) : start;
+  const easternEnd = zoneParts(end, "America/New_York");
+  const utc = zoneParts(start, "UTC");
+  const utcEnd = zoneParts(end, "UTC");
+  const hasGate = end.getTime() !== start.getTime();
+
+  const primary = document.createElement("span");
+  primary.className = "zone";
+  const day = document.createElement("small");
+  day.textContent = eastern.day;
+  const liftoff = document.createElement("strong");
+  liftoff.textContent = eastern.clock;
+  const flying = outcomeOf(launch) === "inflight";
+  const easternLabel = document.createElement("small");
+  easternLabel.textContent = flying
+    ? (isPlain() ? "Lifted off, Eastern time" : "Liftoff, Eastern")
+    : (isPlain() ? "Eastern time" : "Eastern");
+  primary.append(day, liftoff, easternLabel);
+  node.appendChild(primary);
+
+  if (hasGate && !flying) {
+    const gate = document.createElement("span");
+    gate.className = "zone alt";
+    const gateLabel = document.createElement("small");
+    gateLabel.textContent = isPlain() ? "As late as" : "Window";
+    const gateTime = document.createElement("strong");
+    if (isPlain()) {
+      gateTime.textContent = easternEnd.day === eastern.day
+        ? easternEnd.clock
+        : `${easternEnd.day}, ${easternEnd.clock}`;
+    } else {
+      gateTime.textContent = easternEnd.day === eastern.day
+        ? `to ${easternEnd.clock}`
+        : `to ${easternEnd.day}, ${easternEnd.clock}`;
+    }
+    gate.append(gateLabel, gateTime);
+    node.appendChild(gate);
+  }
+
+  const alt = document.createElement("span");
+  alt.className = "zone alt";
+  const utcTime = document.createElement("strong");
+  if (!hasGate || flying) {
+    utcTime.textContent = utc.day === eastern.day ? utc.clock : `${utc.day}, ${utc.clock}`;
+  } else if (utc.day === utcEnd.day) {
+    utcTime.textContent = `${utc.clock}–${utcEnd.clock}`;
+  } else {
+    utcTime.textContent = `${utc.day}, ${utc.clock} – ${utcEnd.day}, ${utcEnd.clock}`;
+  }
+  const utcLabel = document.createElement("small");
+  utcLabel.textContent = isPlain() ? "World time, UTC" : "UTC";
+  alt.append(utcTime, utcLabel);
+  node.appendChild(alt);
+}
+
+function remaining(iso) {
+  const totalSeconds = Math.floor((new Date(iso).getTime() - Date.now()) / 1000);
+  const clamped = Math.max(totalSeconds, 0);
+  return {
+    done: totalSeconds < 0,
+    days: Math.floor(clamped / 86400),
+    hours: Math.floor((clamped % 86400) / 3600),
+    minutes: Math.floor((clamped % 3600) / 60),
+    seconds: clamped % 60
+  };
+}
+
+function shortRemaining(parts) {
+  if (parts.done) return "Liftoff time passed";
+  if (parts.days > 0) return `${parts.days}d ${parts.hours}h`;
+  if (parts.hours > 0) return `${parts.hours}h ${parts.minutes}m`;
+  return `${parts.minutes}m ${parts.seconds}s`;
+}
+
+
+function elapsed(iso) {
+  const totalSeconds = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  return {
+    days: Math.floor(totalSeconds / 86400),
+    hours: Math.floor((totalSeconds % 86400) / 3600),
+    minutes: Math.floor((totalSeconds % 3600) / 60),
+    seconds: totalSeconds % 60
+  };
+}
+
+function sinceText(iso) {
+  const parts = elapsed(iso);
+  if (parts.days > 0) return `${parts.days}d ${parts.hours}h since liftoff`;
+  if (parts.hours > 0) return `${parts.hours}h ${parts.minutes}m since liftoff`;
+  return `${parts.minutes}m ${pad(parts.seconds)}s since liftoff`;
+}
+
+function relativeSeconds(value) {
+  const match = /^(-)?P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(String(value || ""));
+  if (!match) return null;
+  const sign = match[1] ? -1 : 1;
+  const days = Number(match[2] || 0);
+  const hours = Number(match[3] || 0);
+  const minutes = Number(match[4] || 0);
+  const seconds = Number(match[5] || 0);
+  return sign * (((days * 24 + hours) * 60 + minutes) * 60 + seconds);
+}
+
+const plainCallouts = {
+  "Liftoff": "Liftoff",
+  "Max-Q": "Maximum pressure on the rocket",
+  "MECO": "Booster engines shut off",
+  "Stage 2 Separation": "Booster separates",
+  "Stage 1 Flip": "Booster flips around",
+  "SES-1": "Upper stage engine starts",
+  "Booster Boostback Burn Startup": "Booster fires to turn back",
+  "Fairing Separation": "Nose cone comes off",
+  "Booster Boostback Burn Shutdown": "Booster finishes turning back",
+  "Entry Burn Startup": "Booster fires to slow down",
+  "Entry Burn Shutdown": "Booster finishes slowing down",
+  "Stage 1 Landing Burn": "Booster starts landing",
+  "Stage 1 Landing": "Booster lands",
+  "SECO-1": "Upper stage engine shuts off",
+  "SES-2": "Upper stage engine starts again",
+  "SECO-2": "Upper stage engine shuts off again",
+  "Payload Separation": "Satellites are released",
+  "SES-3": "Upper stage engine starts again",
+  "SECO-3": "Upper stage engine shuts off again"
+};
+
+function missionEvents(launch) {
+  return (launch.timeline || []).map((event) => {
+    const offset = relativeSeconds(event.at);
+    if (offset == null || offset < 0) return null;
+    return { ...event, offset };
+  }).filter(Boolean).sort((a, b) => a.offset - b.offset || String(a.name).localeCompare(String(b.name)));
+}
+
+function flightMarks(launch) {
+  const events = missionEvents(launch);
+  const gone = Math.floor((Date.now() - new Date(launch.net).getTime()) / 1000);
+  let current = -1;
+  events.forEach((event, index) => {
+    if (event.offset <= gone) current = index;
+  });
+  return events.map((event, index) => ({
+    ...event,
+    state: index < current ? "done" : index === current ? "now" : "ahead"
+  }));
+}
+
+function eventWords(event) {
+  if (!isPlain()) return event.name || event.detail;
+  return plainCallouts[event.name] || event.detail || event.name;
+}
+
+function plusClock(seconds) {
+  const abs = Math.abs(seconds);
+  const hours = Math.floor(abs / 3600);
+  const minutes = Math.floor((abs % 3600) / 60);
+  const remain = abs % 60;
+  if (hours) return `T+${hours}:${pad(minutes)}:${pad(remain)}`;
+  return `T+${minutes}:${pad(remain)}`;
+}
+
+function eventLine(launch, event) {
+  const when = new Date(new Date(launch.net).getTime() + event.offset * 1000);
+  const clock = zoneParts(when, "America/New_York").clock;
+  if (isPlain()) return `${clock} ET · ${eventWords(event)}`;
+  return `${clock} ET · ${plusClock(event.offset)} · ${event.name}`;
+}
+
+function liftoffPhrase(launch) {
+  const eastern = zoneParts(new Date(launch.net), "America/New_York");
+  const utc = zoneParts(new Date(launch.net), "UTC");
+  if (isPlain()) return `Lifted off at ${eastern.clock} Eastern, ${utc.clock} UTC.`;
+  return `Liftoff ${eastern.clock} ET, ${utc.clock} UTC.`;
+}
+
+function paintClock(parts) {
+  daysEl.textContent = String(parts.days);
+  daysEl.parentElement.hidden = parts.days === 0;
+  hoursEl.textContent = pad(parts.hours);
+  minutesEl.textContent = pad(parts.minutes);
+  secondsEl.textContent = pad(parts.seconds);
+}
+
+let missionFollow = true;
+let missionAdjusting = false;
+
+missionNow.addEventListener("scroll", () => {
+  if (!missionAdjusting) missionFollow = false;
+});
+
+function paintMission(launch, list) {
+  const marks = flightMarks(launch);
+  if (!marks.length) {
+    list.hidden = true;
+    list.replaceChildren();
+    delete list.dataset.painted;
+    return marks;
+  }
+  if (list === missionNow && list.dataset.launch !== launch.id) {
+    list.dataset.launch = launch.id;
+    delete list.dataset.placed;
+    missionFollow = true;
+  }
+  const signature = marks.map((event) => `${event.state}\t${eventLine(launch, event)}`).join("\n");
+  const changed = list.dataset.painted !== signature;
+  if (changed) {
+    const scroll = list.scrollTop;
+    list.replaceChildren();
+    marks.forEach((event) => {
+      const item = document.createElement("li");
+      item.className = event.state;
+      item.textContent = eventLine(launch, event);
+      list.appendChild(item);
+    });
+    list.dataset.painted = signature;
+    list.hidden = false;
+    if (list === missionNow) {
+      missionAdjusting = true;
+      list.scrollTop = scroll;
+      missionAdjusting = false;
+    }
+  } else {
+    list.hidden = false;
+  }
+  if (list !== missionNow) {
+    const current = list.querySelector(".now");
+    if (current) {
+      const top = current.offsetTop - list.offsetTop;
+      if (top < list.scrollTop || top > list.scrollTop + list.clientHeight - 28) {
+        list.scrollTop = Math.max(0, top - 28);
+      }
+    }
+  }
+  return marks;
+}
+
+function placeMission(list) {
+  if (!missionFollow || list.dataset.placed === "1" || list.clientHeight === 0) return;
+  const current = list.querySelector(".now");
+  if (!current) return;
+  const top = current.offsetTop - list.offsetTop;
+  missionAdjusting = true;
+  list.scrollTop = Math.max(0, top - 28);
+  missionAdjusting = false;
+  list.dataset.placed = "1";
+}
+
+function pad(value) {
+  return String(value).padStart(2, "0");
+}
+
+function trimNumber(value) {
+  return Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+function meters(value) {
+  return value ? `${trimNumber(value)} m` : "";
+}
+
+function tonnes(value) {
+  return value ? `${trimNumber(value)} tonnes` : "";
+}
+
+function kilograms(value) {
+  return value ? `${Math.round(value).toLocaleString()} kg` : "";
+}
+
+function kilonewtons(value) {
+  return value ? `${Math.round(value).toLocaleString()} kN` : "";
+}
+
+function formatDay(iso) {
+  if (!iso) return "";
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const date = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function boosterLine(booster) {
+  if (!booster) return "";
+  const parts = [];
+  if (booster.serial) parts.push(booster.serial);
+  if (booster.flights) parts.push(`flight ${booster.flights}`);
+  if (booster.reused === true) parts.push("flown before");
+  if (booster.reused === false) parts.push("first flight");
+  return parts.join(" · ");
+}
+
+const droneShips = [
+  { code: "OCISLY", name: "Of Course I Still Love You" },
+  { code: "JRTI", name: "Just Read the Instructions" },
+  { code: "ASOG", name: "A Shortfall of Gravitas" }
+];
+
+const orbitGuides = [
+  {
+    test: /sun[- ]synchronous|\bSSO\b/i,
+    short: "Sun-synchronous orbit",
+    fact: "The path is sun-synchronous orbit: the satellite passes overhead at the same local time each day, which makes photos easier to compare."
+  },
+  {
+    test: /geostationary transfer|\bGTO\b/i,
+    short: "Geostationary transfer orbit",
+    fact: "The path is a geostationary transfer orbit, a stretched route toward the high orbit where a satellite can stay over one spot on Earth."
+  },
+  {
+    test: /geostationary|\bGEO\b/i,
+    short: "Geostationary orbit",
+    fact: "The path is geostationary orbit, about 22,000 miles up, where a satellite stays over one spot on Earth."
+  },
+  {
+    test: /geosynchronous/i,
+    short: "Geosynchronous orbit",
+    fact: "The path is geosynchronous orbit. The satellite circles Earth once a day and stays over the same region."
+  },
+  {
+    test: /medium earth|\bMEO\b/i,
+    short: "Medium Earth orbit",
+    fact: "The path is medium Earth orbit, higher than the usual low orbits. Navigation satellites often fly here."
+  },
+  {
+    test: /polar/i,
+    short: "Polar orbit",
+    fact: "The path is a polar orbit. It passes over the poles, so the satellite can eventually see all of Earth."
+  },
+  {
+    test: /suborbital/i,
+    short: "Suborbital",
+    fact: "This flight reaches space and then comes back down. It does not stay in orbit."
+  },
+  {
+    test: /\blunar\b|\bmoon\b/i,
+    short: "Toward the Moon",
+    fact: "This flight is aimed at the Moon, rather than a loop around Earth."
+  },
+  {
+    test: /heliocentric|interplanetary|solar orbit/i,
+    short: "A path around the Sun",
+    fact: "This flight leaves Earth orbit for a path around the Sun."
+  },
+  {
+    test: /low earth|\bLEO\b/i,
+    short: "Low Earth orbit",
+    fact: "The path is low Earth orbit, a few hundred miles up. Satellites there circle Earth about every 90 minutes."
+  }
+];
+
+const purposeGloss = [
+  [/communication/i, "These pass phone, internet, radio, or TV signals."],
+  [/earth science|earth observation/i, "These study Earth, often with cameras or radar."],
+  [/navigation/i, "These help phones and ships figure out where they are."],
+  [/resupply/i, "This carries cargo to a space station."],
+  [/tourism|human spaceflight|crewed/i, "This carries people."],
+  [/test flight|demonstration/i, "This is a test of the rocket or the spacecraft."],
+  [/rideshare/i, "Several smaller satellites share this rocket."],
+  [/planetary/i, "This sends a spacecraft away from Earth orbit."],
+  [/top secret/i, "Some details of this flight are not public."]
+];
+
+function usableOrbit(name) {
+  if (!name || /^(unknown|tbd|n\/a|none)$/i.test(name.trim())) return "";
+  return name;
+}
+
+function orbitGuide(name) {
+  const orbit = usableOrbit(name);
+  if (!orbit) return null;
+  return orbitGuides.find((item) => item.test.test(orbit)) || null;
+}
+
+function landingBlob(booster) {
+  if (!booster) return "";
+  return `${booster.landing || ""} ${booster.landingPlace || ""} ${booster.landingType || ""}`;
+}
+
+function namedShip(booster) {
+  const blob = landingBlob(booster);
+  return droneShips.find((item) => blob.includes(item.code) || blob.includes(item.name)) || null;
+}
+
+function landingKind(booster) {
+  const blob = landingBlob(booster);
+  if (!blob.trim()) return "";
+  if (/expend|no attempt|no landing|will not land|not recover/i.test(blob)) return "";
+  if (/drone ship|\bASDS\b|OCISLY|JRTI|ASOG/i.test(blob)) return "drone";
+  if (/land back|landing zone|\bRTLS\b|return to launch|\bLZ-\d/i.test(blob)) return "pad";
+  return "land";
+}
+
+function boosterWho(booster) {
+  const serial = booster.serial || ((booster.landing || "").match(/\bB\d{4}\b/) || [])[0];
+  return serial ? `Booster ${serial}` : "The first stage";
+}
+
+function flightCount(booster) {
+  return booster.flights ? `, on flight ${booster.flights}` : "";
+}
+
+function landingParagraph(booster) {
+  if (!booster || !booster.landing) return "";
+  if (!isPlain()) return booster.landing;
+  const kind = landingKind(booster);
+  const who = boosterWho(booster);
+  const flight = flightCount(booster);
+  if (kind === "drone") {
+    const ship = namedShip(booster);
+    const named = ship
+      ? ` named ${ship.name} (${ship.code})`
+      : booster.landingPlace ? ` named ${booster.landingPlace}` : "";
+    return `${who} will fly back and land on a drone ship${named}${flight}. A drone ship is an uncrewed barge that waits in the ocean so the booster can land and fly again.`;
+  }
+  if (kind === "pad") {
+    const where = booster.landingPlace ? ` at ${booster.landingPlace}` : " near the launch pad";
+    return `${who} will turn around and land back${where}${flight}. Landing near the pad means the booster can be flown again.`;
+  }
+  return booster.landing;
+}
+
+function landingFact(booster) {
+  if (!booster) return "";
+  const kind = landingKind(booster);
+  if (!kind) return "";
+  const ship = namedShip(booster);
+  if (!isPlain()) {
+    if (ship) return `${ship.code} · ${ship.name}`;
+    return [booster.landingType, booster.landingPlace].filter(Boolean).join(" · ");
+  }
+  if (kind === "drone") {
+    return ship ? `A drone ship in the ocean, ${ship.name}` : "A drone ship in the ocean";
+  }
+  if (kind === "pad") {
+    return booster.landingPlace ? `Back at the pad, ${booster.landingPlace}` : "Back near the launch pad";
+  }
+  return booster.landingPlace || booster.landingType || "";
+}
+
+function boosterFact(booster) {
+  if (!booster) return "";
+  if (!isPlain()) return boosterLine(booster);
+  const serial = booster.serial ? ` (${booster.serial})` : "";
+  if (booster.reused === true && booster.flights) {
+    const before = booster.flights - 1;
+    if (before <= 0) return `First flight of this booster${serial}.`;
+    const times = before === 1 ? "time" : "times";
+    return `This booster${serial} has already flown ${before} ${times}. This is flight ${booster.flights}.`;
+  }
+  if (booster.reused === false || booster.flights === 1) return `First flight of this booster${serial}.`;
+  return boosterLine(booster);
+}
+
+function plainBrief(launch) {
+  const names = splitName(launch.name);
+  const rocket = names.vehicle || launch.rocket || "a rocket";
+  const who = launch.provider || "This flight";
+  const mission = names.vehicle ? names.mission : "";
+  let line = mission
+    ? `${who} is launching ${mission} on a ${rocket}.`
+    : `${who} is launching on a ${rocket}.`;
+  const orbit = orbitGuide(launch.orbit);
+  if (orbit) line += ` ${orbit.fact}`;
+  else if (usableOrbit(launch.orbit)) line += ` The planned path is ${launch.orbit}.`;
+  const kind = landingKind(launch.booster);
+  if (kind === "drone") line += " The booster is planned to land on a drone ship in the ocean so it can fly again.";
+  else if (kind === "pad") line += " The booster is planned to fly back and land near the pad so it can fly again.";
+  return line;
+}
+
+function flightSteps(launch) {
+  const kind = landingKind(launch.booster);
+  const steps = ["Liftoff. The engines light and the rocket leaves the pad."];
+  if (kind) {
+    steps.push("The booster, which is the first stage, shuts down and separates.");
+    if (kind === "drone") steps.push("The booster lands on a drone ship waiting in the ocean.");
+    else if (kind === "pad") steps.push("The booster turns around and lands near the launch pad.");
+    else steps.push("The booster comes back down for a landing.");
+    steps.push("The upper stage keeps going and releases what it is carrying.");
+  } else {
+    steps.push("The stages separate on the way up.");
+    steps.push("What the rocket is carrying is released onto its path.");
+  }
+  return steps;
+}
+
+function purposeFact(type) {
+  if (!type) return "";
+  if (!isPlain()) return type;
+  const gloss = purposeGloss.find(([test]) => test.test(type));
+  return gloss ? `${type}. ${gloss[1]}` : type;
+}
+
+const purposeLines = [
+  [/communication/i, "This flight carries satellites that pass phone, internet, or TV signals.", "Communications"],
+  [/earth science|earth observation/i, "This flight carries satellites that study Earth.", "Earth science"],
+  [/navigation/i, "This flight carries satellites that help people find where they are.", "Navigation"],
+  [/resupply/i, "This flight carries cargo to a space station.", "Resupply"],
+  [/tourism|human spaceflight|crewed/i, "This flight carries people.", "Crewed"],
+  [/test flight|demonstration/i, "This flight is a test of the rocket or the spacecraft.", "Test flight"],
+  [/rideshare/i, "Several smaller satellites share this rocket.", "Rideshare"],
+  [/planetary/i, "This flight sends a spacecraft away from Earth.", "Planetary"],
+  [/top secret/i, "Some details of what this flight is carrying are not public.", "Government"]
+];
+
+const coastGuides = [
+  { test: /cape canaveral|kennedy space|ksc\b/i, heading: 90, plain: "It lifts off from Florida's east coast and heads out over the Atlantic.", short: "Florida, east over the Atlantic" },
+  { test: /vandenberg/i, heading: 185, plain: "It lifts off from California's west coast and heads south over the Pacific.", short: "California, south over the Pacific" },
+  { test: /wallops/i, heading: 100, plain: "It lifts off from Virginia and heads east over the Atlantic.", short: "Virginia, east over the Atlantic" },
+  { test: /starbase|boca chica/i, heading: 95, plain: "It lifts off from the Texas Gulf coast and heads over the Gulf of Mexico.", short: "Texas Gulf coast, over the Gulf" },
+  { test: /guiana|kourou/i, heading: 80, plain: "It lifts off from the coast of French Guiana and heads east over the Atlantic.", short: "French Guiana, east over the Atlantic" },
+  { test: /mahia|new zealand/i, heading: 150, plain: "It lifts off from New Zealand and heads out over the Pacific.", short: "New Zealand, over the Pacific" },
+  { test: /wenchang/i, heading: 120, plain: "It lifts off from China's island coast, at Wenchang, and heads out over the Pacific.", short: "Wenchang, over the Pacific" }
+];
+
+function purposeLine(type) {
+  if (!type) return null;
+  return purposeLines.find(([test]) => test.test(type)) || null;
+}
+
+function coastGuide(launch) {
+  const blob = `${launch.pad || ""} ${launch.location || ""}`;
+  return coastGuides.find((item) => item.test.test(blob)) || null;
+}
+
+function routeText(launch) {
+  const purpose = purposeLine(launch.missionType);
+  const coast = coastGuide(launch);
+  if (isPlain()) {
+    return [purpose ? purpose[1] : "", coast ? coast.plain : ""].filter(Boolean).join(" ");
+  }
+  const rawType = launch.missionType && !/unknown/i.test(launch.missionType) ? launch.missionType : "";
+  const typeLabel = purpose ? purpose[2] : rawType;
+  return [typeLabel, coast ? coast.short : ""].filter(Boolean).join(" · ");
+}
+
+function usableSerial(booster) {
+  const serial = booster && String(booster.serial || "").trim();
+  if (!serial || /unknown/i.test(serial)) return "";
+  return serial;
+}
+
+function boosterTag(booster) {
+  const serial = usableSerial(booster);
+  const flights = booster && booster.flights;
+  if (!serial && !flights) return "";
+  if (isPlain()) {
+    if (serial && flights) return `Booster ${serial}, flight ${flights}`;
+    if (serial) return `Booster ${serial}`;
+    return `Booster flight ${flights}`;
+  }
+  return [serial, flights ? `flight ${flights}` : ""].filter(Boolean).join(" · ");
+}
+
+function orbitFact(name) {
+  const orbit = isPlain() ? usableOrbit(name) : name;
+  if (!orbit) return "";
+  if (!isPlain()) return orbit;
+  return orbitGuide(orbit)?.fact || orbit;
+}
+
+function sizeNote(rocket) {
+  if (!isPlain() || !rocket.length) return "";
+  const feet = Math.round(rocket.length * 3.28084).toLocaleString();
+  const stories = Math.max(1, Math.round(rocket.length / 3));
+  return `About ${feet} feet tall, roughly ${stories} stories.`;
+}
+
+function feet(value) {
+  return value ? `${Math.round(value * 3.28084).toLocaleString()} ft` : "";
+}
+
+function compactPounds(pounds, suffix) {
+  if (pounds >= 1000000) {
+    const millions = pounds / 1000000;
+    const shown = millions >= 10 ? Math.round(millions).toLocaleString() : (Math.round(millions * 10) / 10).toLocaleString();
+    return `${shown} million lb${suffix}`;
+  }
+  return `${Math.round(pounds).toLocaleString()} lb${suffix}`;
+}
+
+function plainMass(value) {
+  return value ? compactPounds(value * 2204.62262, "") : "";
+}
+
+function plainKilograms(value) {
+  return value ? compactPounds(value * 2.20462262, "") : "";
+}
+
+function plainThrust(value) {
+  return value ? compactPounds(value * 224.808943, "") : "";
+}
+
+function reuseFact(rocket) {
+  if (rocket.reusable === true) return isPlain() ? "Yes. The booster is meant to land and fly again." : "Built to fly again";
+  if (rocket.reusable === false) return isPlain() ? "This rocket is used once." : "Used once";
+  return "";
+}
+
+function recordCounts(rocket) {
+  if (rocket.flights == null || rocket.successes == null) return null;
+  const failed = rocket.failures || 0;
+  const pending = rocket.flights - rocket.successes - failed;
+  return { flights: rocket.flights, successes: rocket.successes, failed, pending };
+}
+
+function recordFact(rocket) {
+  if (!isPlain()) return recordLine(rocket);
+  const counts = recordCounts(rocket);
+  if (!counts) return "";
+  const parts = [`${counts.successes} successful`];
+  if (counts.failed) parts.push(`${counts.failed} that failed`);
+  if (counts.pending > 0) parts.push(`${counts.pending} still waiting on a result`);
+  return `This kind of rocket has flown ${counts.flights} times: ${parts.join(", ")}.`;
+}
+
+function watchNote(launch) {
+  if (!isPlain() || !launch.watch || !/spacex/i.test(launch.provider || "")) return "";
+  if (outcomeOf(launch) !== "upcoming") return "";
+  return "SpaceX usually starts the livestream about 15 minutes before liftoff.";
+}
+
+function fillSteps(launch) {
+  detailSteps.replaceChildren();
+  const outcome = outcomeOf(launch);
+  if (outcome === "upcoming") {
+    if (!isPlain()) {
+      detailSteps.hidden = true;
+      return;
+    }
+    flightSteps(launch).forEach((text) => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      detailSteps.appendChild(item);
+    });
+    detailSteps.hidden = false;
+    return;
+  }
+  if (outcome === "inflight" && missionEvents(launch).length) {
+    paintMission(launch, detailSteps);
+    detailSteps.hidden = false;
+    return;
+  }
+  progressSteps(launch).forEach((step) => {
+    const item = document.createElement("li");
+    item.className = step.state;
+    item.textContent = step.text;
+    detailSteps.appendChild(item);
+  });
+  detailSteps.hidden = false;
+}
+
+function recordLine(rocket) {
+  const counts = recordCounts(rocket);
+  if (!counts) return "";
+  const pieces = [`${counts.flights} flights`, `${counts.successes} successful`];
+  if (counts.failed) pieces.push(`${counts.failed} failed`);
+  if (counts.pending > 0) pieces.push(`${counts.pending} pending`);
+  return pieces.join(" · ");
+}
+
+function fillStats(container, pairs) {
+  container.replaceChildren();
+  pairs.forEach(([label, value]) => {
+    if (!value) return;
+    const stat = document.createElement("div");
+    const number = document.createElement("strong");
+    number.textContent = value;
+    const caption = document.createElement("small");
+    caption.textContent = label;
+    stat.append(number, caption);
+    container.appendChild(stat);
+  });
+  container.hidden = container.childElementCount === 0;
+}
+
+function fillFacts(list, pairs) {
+  list.replaceChildren();
+  pairs.forEach(([label, value]) => {
+    if (!value) return;
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const definition = document.createElement("dd");
+    definition.textContent = value;
+    list.append(term, definition);
+  });
+  list.hidden = list.childElementCount === 0;
+}
+
+function setLink(node, url, label) {
+  if (!url) {
+    node.hidden = true;
+    return;
+  }
+  node.href = url;
+  node.textContent = label;
+  node.hidden = false;
+}
+
+function setText(node, value) {
+  node.textContent = value || "";
+  node.hidden = !value;
+}
+
+function openDetail(launch) {
+  if (!launch) return;
+  openLaunch = launch;
+  const rocket = launch.rocketInfo || {};
+
+  detailTitle.textContent = launch.name;
+  detailStatus.textContent = launch.status;
+  detailStatus.className = `pill ${statusClass(launch.status)}`;
+  fillWhen(detailWhen, launch);
+  const outcome = outcomeOf(launch);
+  delete detailUntil.dataset.net;
+  delete detailUntil.dataset.up;
+  delete detailUntil.dataset.result;
+  if (outcome === "upcoming") {
+    detailUntil.dataset.net = launch.net;
+    detailUntil.textContent = shortRemaining(remaining(launch.net));
+  } else if (outcome === "inflight") {
+    detailUntil.dataset.up = launch.net;
+    detailUntil.textContent = sinceText(launch.net);
+  } else {
+    detailUntil.dataset.result = "1";
+    detailUntil.textContent = shortResult(launch);
+  }
+  setText(detailResult, resultSentence(launch));
+
+  if (launch.image) {
+    detailPhoto.src = launch.image;
+    detailPhoto.alt = launch.name;
+    detailShot.hidden = false;
+  } else {
+    detailShot.hidden = true;
+  }
+
+  setText(detailBrief, outcome === "upcoming" && isPlain() ? plainBrief(launch) : "");
+  fillSteps(launch);
+  setText(detailMission, launch.mission);
+  setText(detailDesc, launch.description);
+  setText(detailLanding, outcome === "upcoming" ? landingParagraph(launch.booster) : "");
+  setText(detailWatchNote, watchNote(launch));
+  fillFacts(detailFlight, [
+    [isPlain() ? "Purpose" : "Type", purposeFact(launch.missionType)],
+    [isPlain() ? "Path" : "Orbit", orbitFact(launch.orbit)],
+    [isPlain() ? "Who" : "Provider", launch.provider],
+    [isPlain() ? "Launch site" : "Pad", placeLine(launch)],
+    ["Coast", coastGuide(launch) ? (isPlain() ? coastGuide(launch).plain : coastGuide(launch).short) : ""],
+    ["Booster", boosterFact(launch.booster)],
+    ["Landing", landingFact(launch.booster)]
+  ]);
+
+  setText(detailRocketName, rocket.name || launch.rocket);
+  setText(detailRocketDesc, rocket.description);
+  setText(detailSize, sizeNote(rocket));
+  fillStats(detailStats, isPlain() ? [
+    ["Height", feet(rocket.length)],
+    ["Width", feet(rocket.diameter)],
+    ["Mass", plainMass(rocket.mass)],
+    ["Thrust", plainThrust(rocket.thrust)],
+    ["Low-orbit capacity", plainKilograms(rocket.leo)],
+    ["Higher-orbit capacity", plainKilograms(rocket.gto)]
+  ] : [
+    ["Height", meters(rocket.length)],
+    ["Width", meters(rocket.diameter)],
+    ["Mass", tonnes(rocket.mass)],
+    ["Thrust", kilonewtons(rocket.thrust)],
+    ["LEO payload", kilograms(rocket.leo)],
+    ["GTO payload", kilograms(rocket.gto)]
+  ]);
+  fillFacts(detailRocket, [
+    ["Family", rocket.family],
+    ["Variant", rocket.variant],
+    [isPlain() ? "Built by" : "Maker", rocket.manufacturer],
+    [isPlain() ? "Flies again" : "Reuse", reuseFact(rocket)],
+    [isPlain() ? "First flew" : "First flight", formatDay(rocket.maiden)],
+    [isPlain() ? "Record" : "Record", recordFact(rocket)]
+  ]);
+
+  setLink(detailWatch, launch.watch, outcome === "upcoming" || outcome === "inflight" || outcome === "unconfirmed" ? "Watch the livestream" : "Watch the recording");
+  setLink(detailInfo, launch.info, "Official page");
+  setLink(detailRocketLink, rocket.info, "Rocket page");
+
+  if (!detail.open) {
+    lockPage();
+    detail.showModal();
+  }
+}
+
+let lockedScroll = 0;
+
+function lockPage() {
+  lockedScroll = window.scrollY;
+  document.body.style.position = "fixed";
+  document.body.style.top = `-${lockedScroll}px`;
+  document.body.style.left = "0";
+  document.body.style.right = "0";
+  document.body.style.width = "100%";
+}
+
+function unlockPage() {
+  document.body.style.position = "";
+  document.body.style.top = "";
+  document.body.style.left = "";
+  document.body.style.right = "";
+  document.body.style.width = "";
+  window.scrollTo(0, lockedScroll);
+}
+
+function showNext(launch) {
+  const names = splitName(launch.name);
+  title.textContent = names.mission;
+  vehicle.textContent = names.vehicle;
+  vehicle.hidden = !names.vehicle;
+  pill.textContent = launch.status;
+  pill.className = `pill ${statusClass(launch.status)}`;
+  meta.textContent = metaLine(launch);
+  fillWhen(when, launch);
+  setText(boosterLineEl, boosterTag(launch.booster));
+  setText(routeLine, routeText(launch));
+  const outcome = outcomeOf(launch);
+  setText(brief, outcome === "upcoming" && isPlain() ? plainBrief(launch) : "");
+  setText(outcomeEl, resultSentence(launch));
+  setDescription(launch.description);
+  if (outcome === "inflight" || outcome === "unconfirmed") openNext.textContent = isPlain() ? "Where it is" : "Flight status";
+  else if (outcome !== "upcoming") openNext.textContent = isPlain() ? "How it went" : "Mission result";
+  else openNext.textContent = isPlain() ? "Explain this launch" : "Rocket and flight";
+
+  if (launch.watch) {
+    watch.href = launch.watch;
+    watch.hidden = false;
+  } else {
+    watch.hidden = true;
+  }
+
+  if (launch.image) {
+    photo.src = launch.image;
+    photo.alt = launch.name;
+    shot.hidden = false;
+  } else {
+    shot.hidden = true;
+  }
+}
+
+function showList(launches) {
+  list.replaceChildren();
+  launches.forEach((launch) => {
+    const item = document.createElement("li");
+    item.className = "row";
+
+    const time = document.createElement("time");
+    time.dateTime = launch.net;
+    const parts = zoneParts(new Date(launch.net), "America/New_York");
+    const utc = zoneParts(new Date(launch.net), "UTC");
+    if (!timeIsExact(launch)) {
+      time.textContent = `${parts.day} · time not set`;
+    } else {
+      const day = document.createElement("span");
+      day.textContent = parts.day;
+      const eastern = document.createElement("span");
+      eastern.textContent = `${parts.clock} ET`;
+      const universal = document.createElement("span");
+      universal.className = "utc";
+      universal.textContent = parts.day === utc.day
+        ? `${utc.clock} UTC`
+        : `${utc.day}, ${utc.clock} UTC`;
+      time.append(day, eastern, universal);
+    }
+
+    const copy = document.createElement("div");
+    const heading = document.createElement("h3");
+    heading.textContent = launch.name;
+    const detail = document.createElement("p");
+    detail.textContent = metaLine(launch);
+    copy.append(heading, detail);
+    const tag = boosterTag(launch.booster);
+    if (tag) {
+      const booster = document.createElement("p");
+      booster.className = "booster-tag";
+      booster.textContent = tag;
+      copy.append(booster);
+    }
+
+    const until = document.createElement("p");
+    until.className = "until";
+    if (phaseOf(launch) === "upcoming") {
+      until.dataset.net = launch.net;
+      until.textContent = shortRemaining(remaining(launch.net));
+    } else if (outcomeOf(launch) === "inflight") {
+      until.dataset.up = launch.net;
+      until.textContent = sinceText(launch.net);
+    } else {
+      until.dataset.result = "1";
+      until.textContent = shortResult(launch);
+    }
+
+    item.append(time, copy, until);
+    item.tabIndex = 0;
+    item.setAttribute("role", "button");
+    item.addEventListener("click", () => openDetail(launch));
+    item.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openDetail(launch);
+      }
+    });
+    list.appendChild(item);
+  });
+}
+
+function hideMissionClock() {
+  countNote.hidden = true;
+  missionNow.hidden = true;
+  missionNote.hidden = true;
+}
+
+function tick() {
+  const flying = nextLaunch && view === "inflight" && outcomeOf(nextLaunch) === "inflight";
+  if (flying) {
+    paintClock(elapsed(nextLaunch.net));
+    if (missionEvents(nextLaunch).length) paintMission(nextLaunch, missionNow);
+  } else if (nextLaunch && view === "upcoming") {
+    paintClock(remaining(nextLaunch.net));
+  }
+
+  document.querySelectorAll(".until").forEach((node) => {
+    if (node.dataset.up) {
+      node.textContent = sinceText(node.dataset.up);
+      return;
+    }
+    if (!node.dataset.net || node.dataset.result) return;
+    node.textContent = shortRemaining(remaining(node.dataset.net));
+  });
+}
+
+function setDescription(text) {
+  desc.textContent = text || "";
+  desc.hidden = !text;
+  desc.classList.remove("is-open");
+  more.hidden = true;
+  more.textContent = "See more";
+  more.setAttribute("aria-expanded", "false");
+  if (!text) return;
+  requestAnimationFrame(() => {
+    more.hidden = desc.scrollHeight <= desc.clientHeight + 1;
+  });
+}
+
+more.addEventListener("click", (event) => {
+  event.stopPropagation();
+  const open = desc.classList.toggle("is-open");
+  more.textContent = open ? "See less" : "See more";
+  more.setAttribute("aria-expanded", open ? "true" : "false");
+});
+
+hero.addEventListener("click", (event) => {
+  if (event.target.closest("a, button, .desc")) return;
+  openDetail(nextLaunch);
+});
+
+openNext.addEventListener("click", (event) => {
+  event.stopPropagation();
+  openDetail(nextLaunch);
+});
+
+document.querySelector("#detail-close").addEventListener("click", () => {
+  detail.close();
+});
+
+detail.addEventListener("click", (event) => {
+  if (event.target === detail) detail.close();
+});
+
+detail.addEventListener("close", () => {
+  openLaunch = null;
+  unlockPage();
+});
+
+const whoGroups = [
+  [/spacex/i, "spacex", "SpaceX"],
+  [/national aeronautics|\bnasa\b/i, "nasa", "NASA"],
+  [/european space agency|\besa\b/i, "esa", "ESA"],
+  [/china aerospace|china national space|\bcnsa\b|\bcasc\b/i, "china", "China"],
+  [/roscosmos|russian federal space/i, "roscosmos", "Roscosmos"],
+  [/indian space research|\bisro\b/i, "isro", "ISRO"],
+  [/japan aerospace|\bjaxa\b/i, "jaxa", "JAXA"],
+  [/arianespace/i, "arianespace", "Arianespace"],
+  [/rocket lab/i, "rocketlab", "Rocket Lab"],
+  [/united launch alliance|\bula\b/i, "ula", "ULA"],
+  [/blue origin/i, "blue", "Blue Origin"],
+  [/northrop/i, "northrop", "Northrop Grumman"],
+  [/\bavio\b/i, "avio", "Avio"]
+];
+
+const whereGroups = [
+  [/kennedy/i, "ksc", "Kennedy Space Center"],
+  [/cape canaveral/i, "cape", "Cape Canaveral"],
+  [/vandenberg/i, "vandenberg", "Vandenberg"],
+  [/starbase|boca chica/i, "starbase", "Starbase"],
+  [/wallops/i, "wallops", "Wallops"],
+  [/jiuquan/i, "jiuquan", "Jiuquan"],
+  [/wenchang/i, "wenchang", "Wenchang"],
+  [/xichang/i, "xichang", "Xichang"],
+  [/taiyuan/i, "taiyuan", "Taiyuan"],
+  [/kourou|guiana/i, "kourou", "Kourou"],
+  [/mahia/i, "mahia", "Mahia"],
+  [/baikonur/i, "baikonur", "Baikonur"],
+  [/plesetsk/i, "plesetsk", "Plesetsk"],
+  [/tanegashima/i, "tanegashima", "Tanegashima"],
+  [/satish dhawan|sriharikota/i, "sriharikota", "Satish Dhawan"]
+];
+
+const rocketGroups = [
+  [/starship/i, "starship", "Starship"],
+  [/falcon heavy/i, "falconheavy", "Falcon Heavy"],
+  [/falcon/i, "falcon", "Falcon 9"],
+  [/long march/i, "longmarch", "Long March"],
+  [/ariane/i, "ariane", "Ariane"],
+  [/vega/i, "vega", "Vega"],
+  [/electron/i, "electron", "Electron"],
+  [/soyuz/i, "soyuz", "Soyuz"],
+  [/atlas/i, "atlas", "Atlas"],
+  [/vulcan/i, "vulcan", "Vulcan"],
+  [/new glenn/i, "newglenn", "New Glenn"],
+  [/\bh3\b|\bh-3\b/i, "h3", "H3"]
+];
+
+function namedGroup(groups, text) {
+  const hit = groups.find(([test]) => test.test(text || ""));
+  if (!hit) return null;
+  return { id: hit[1], label: hit[2] };
+}
+
+function slug(name) {
+  return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "other";
+}
+
+function whoOf(launch) {
+  const names = [launch.provider, ...(launch.agencies || [])].filter(Boolean);
+  const found = [];
+  names.forEach((name) => {
+    const group = namedGroup(whoGroups, name) || { id: slug(name), label: name };
+    if (!found.some((item) => item.id === group.id)) found.push(group);
+  });
+  return found;
+}
+
+function whereOf(launch) {
+  const blob = `${launch.location || ""} ${launch.pad || ""}`;
+  return namedGroup(whereGroups, blob) || {
+    id: slug(launch.location || launch.pad || "site"),
+    label: (launch.location || launch.pad || "Unknown site").split(",")[0]
+  };
+}
+
+function rocketOf(launch) {
+  const blob = `${launch.rocketFamily || ""} ${launch.rocket || ""}`;
+  return namedGroup(rocketGroups, blob) || {
+    id: slug(launch.rocketFamily || launch.rocket || "rocket"),
+    label: launch.rocketFamily || launch.rocket || "Other rocket"
+  };
+}
+
+function readChoice() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("launch-filters") || "");
+    choice = {
+      when: ["all", "week", "month"].includes(saved.when) ? saved.when : "all",
+      who: new Set(Array.isArray(saved.who) ? saved.who : []),
+      where: new Set(Array.isArray(saved.where) ? saved.where : []),
+      rocket: new Set(Array.isArray(saved.rocket) ? saved.rocket : [])
+    };
+  } catch (error) {
+    choice = { when: "all", who: new Set(), where: new Set(), rocket: new Set() };
+  }
+}
+
+function saveChoice() {
+  try {
+    localStorage.setItem("launch-filters", JSON.stringify({
+      when: choice.when,
+      who: [...choice.who],
+      where: [...choice.where],
+      rocket: [...choice.rocket]
+    }));
+  } catch (error) {
+    // The filters still work for this visit if storage is blocked.
+  }
+}
+
+function choiceCount() {
+  return choice.who.size + choice.where.size + choice.rocket.size + (choice.when === "all" ? 0 : 1);
+}
+
+function updateSettingsButton() {
+  const count = choiceCount();
+  settingsOpen.textContent = count ? `Settings · ${count}` : "Settings";
+}
+
+function setWhen(next) {
+  choice.when = next;
+  whenChoices.querySelectorAll("[data-when]").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.when === next ? "true" : "false");
+  });
+}
+
+function tally(pick) {
+  const map = new Map();
+  launches.forEach((launch) => {
+    pick(launch).forEach((item) => {
+      if (!map.has(item.id)) map.set(item.id, { id: item.id, label: item.label, count: 0 });
+    });
+  });
+  catalog().forEach((launch) => {
+    pick(launch).forEach((item) => {
+      const row = map.get(item.id);
+      if (row) row.count += 1;
+    });
+  });
+  return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
+function fillChoices(container, items, selected) {
+  const keep = new Set();
+  container.replaceChildren();
+  items.forEach((item) => {
+    if (selected.has(item.id)) keep.add(item.id);
+    const label = document.createElement("label");
+    label.className = "choice";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = item.id;
+    input.checked = selected.has(item.id);
+    const name = document.createElement("span");
+    name.textContent = item.label;
+    const count = document.createElement("small");
+    count.textContent = String(item.count);
+    label.append(input, name, count);
+    container.appendChild(label);
+  });
+  selected.clear();
+  keep.forEach((id) => selected.add(id));
+}
+
+function buildSettings() {
+  fillChoices(whoChoices, tally((launch) => whoOf(launch)), choice.who);
+  fillChoices(whereChoices, tally((launch) => [whereOf(launch)]), choice.where);
+  fillChoices(rocketChoices, tally((launch) => [rocketOf(launch)]), choice.rocket);
+  setWhen(choice.when);
+  refreshAvailability();
+  updateSettingsButton();
+}
+
+function inWindow(launch, when) {
+  if (when === "all" || view === "inflight") return true;
+  const delta = new Date(launch.net).getTime() - Date.now();
+  const limit = (when === "week" ? 7 : 30) * 24 * 60 * 60 * 1000;
+  if (view === "past") return delta < 0 && -delta <= limit;
+  return delta <= limit;
+}
+
+function matchesExcept(launch, skip) {
+  if (skip !== "when" && !inWindow(launch, choice.when)) return false;
+  if (skip !== "who" && choice.who.size && !whoOf(launch).some((item) => choice.who.has(item.id))) return false;
+  if (skip !== "where" && choice.where.size && !choice.where.has(whereOf(launch).id)) return false;
+  if (skip !== "rocket" && choice.rocket.size && !choice.rocket.has(rocketOf(launch).id)) return false;
+  return true;
+}
+
+function optionCount(group, id) {
+  return catalog().filter((launch) => {
+    if (!matchesExcept(launch, group)) return false;
+    if (group === "when") return inWindow(launch, id);
+    if (group === "who") return whoOf(launch).some((item) => item.id === id);
+    if (group === "where") return whereOf(launch).id === id;
+    return rocketOf(launch).id === id;
+  }).length;
+}
+
+function refreshAvailability() {
+  const groups = [
+    [whoChoices, "who"],
+    [whereChoices, "where"],
+    [rocketChoices, "rocket"]
+  ];
+  groups.forEach(([container, group]) => {
+    container.querySelectorAll("input").forEach((input) => {
+      const count = optionCount(group, input.value);
+      const label = input.closest(".choice");
+      label.querySelector("small").textContent = String(count);
+      const impossible = count === 0 && !input.checked;
+      label.classList.toggle("is-impossible", impossible);
+      input.disabled = impossible;
+    });
+  });
+  whenChoices.querySelectorAll("[data-when]").forEach((button) => {
+    const pressed = button.getAttribute("aria-pressed") === "true";
+    const impossible = optionCount("when", button.dataset.when) === 0 && !pressed;
+    button.classList.toggle("is-impossible", impossible);
+    button.disabled = impossible;
+  });
+}
+
+function matchesFilter(launch) {
+  return matchesExcept(launch, null);
+}
+
+function viewLabel() {
+  if (view === "inflight") return "in flight";
+  if (view === "past") return "past";
+  return "upcoming";
+}
+
+function emptyMessage(narrowed) {
+  if (narrowed) return "Nothing matches these settings.";
+  if (view === "inflight") return "Nothing is in flight right now.";
+  if (view === "past" && pastError) return "Recent launches are not available right now. Refresh in a minute.";
+  if (view === "past") return "No past launches were listed.";
+  return "Nothing in this view.";
+}
+
+function render() {
+  const pool = catalog();
+  const shown = sortForView(pool.filter(matchesFilter));
+  const narrowed = choiceCount() > 0;
+  statusLine.textContent = narrowed ? `${shown.length} of ${pool.length}` : `${pool.length} ${viewLabel()}`;
+  savedNote.hidden = !savedList;
+  updateSettingsButton();
+  empty.textContent = emptyMessage(narrowed);
+  eyebrow.textContent = view === "inflight" ? "In flight" : view === "past" ? "Most recent" : "Next launch";
+  laterTitle.textContent = view === "inflight" ? "Also in flight" : view === "past" ? "Earlier" : "After that";
+
+  if (!shown.length) {
+    nextLaunch = null;
+    hero.hidden = true;
+    later.hidden = true;
+    empty.hidden = false;
+    count.hidden = true;
+    hideMissionClock();
+    return;
+  }
+
+  empty.hidden = true;
+  if (view === "inflight") {
+    listNote.textContent = isPlain()
+      ? "Click a flight to see whether it launched and how far along it is."
+      : "Click a flight for liftoff, landing, and mission status.";
+  } else if (view === "past") {
+    listNote.textContent = isPlain()
+      ? "Click a launch to see how the mission went."
+      : "Click a launch for the mission result.";
+  } else {
+    listNote.textContent = isPlain()
+      ? "Click any launch. The page explains the rocket and what happens after liftoff."
+      : "Click any launch for the rocket and the flight.";
+  }
+  nextLaunch = shown[0];
+  showNext(nextLaunch);
+  const flying = outcomeOf(nextLaunch) === "inflight";
+  count.hidden = !(view === "upcoming" || flying);
+  countNote.hidden = !flying;
+  if (flying && missionEvents(nextLaunch).length) {
+    missionNote.hidden = false;
+    paintMission(nextLaunch, missionNow);
+  } else {
+    hideMissionClock();
+    countNote.hidden = !flying;
+  }
+  showList(shown.slice(1));
+  tick();
+  hero.hidden = false;
+  if (!missionNow.hidden) placeMission(missionNow);
+  later.hidden = shown.length < 2;
+  list.hidden = shown.length < 2;
+}
+
+function fail(message) {
+  loading.hidden = true;
+  savedNote.hidden = true;
+  hero.hidden = true;
+  later.hidden = true;
+  error.hidden = false;
+  error.textContent = message;
+  statusLine.textContent = "List unavailable";
+  settings.hidden = false;
+}
+
+function setAudience(next) {
+  audience = next === "technical" ? "technical" : "plain";
+  try {
+    localStorage.setItem("launch-audience", audience);
+  } catch (error) {
+    // The page still switches for this visit if storage is blocked.
+  }
+  document.querySelectorAll("[data-audience]").forEach((button) => {
+    const on = button.dataset.audience === audience;
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    button.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  if (launches.length) render();
+  if (detail.open && openLaunch) openDetail(openLaunch);
+}
+
+function onAudienceClick(event) {
+  const button = event.target.closest("[data-audience]");
+  if (!button || button.dataset.audience === audience) return;
+  setAudience(button.dataset.audience);
+}
+
+audienceBar.addEventListener("click", onAudienceClick);
+detailAudience.addEventListener("click", onAudienceClick);
+
+setAudience(audience);
+
+let theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+
+function setTheme(next) {
+  theme = next === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = theme;
+  try {
+    localStorage.setItem("launch-theme", theme);
+  } catch (error) {
+    // The page still switches for this visit if storage is blocked.
+  }
+  themeBar.querySelectorAll("[data-theme-choice]").forEach((button) => {
+    const on = button.dataset.themeChoice === theme;
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    button.setAttribute("aria-selected", on ? "true" : "false");
+  });
+}
+
+themeBar.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-theme-choice]");
+  if (!button || button.dataset.themeChoice === theme) return;
+  setTheme(button.dataset.themeChoice);
+});
+
+setTheme(theme);
+
+readChoice();
+setWhen(choice.when);
+
+settingsOpen.addEventListener("click", () => {
+  const open = settingsPanel.hidden;
+  settingsPanel.hidden = !open;
+  settingsOpen.setAttribute("aria-expanded", open ? "true" : "false");
+});
+
+settingsClear.addEventListener("click", () => {
+  choice.who.clear();
+  choice.where.clear();
+  choice.rocket.clear();
+  setWhen("all");
+  settings.querySelectorAll(".choice input").forEach((input) => {
+    input.checked = false;
+  });
+  refreshAvailability();
+  saveChoice();
+  render();
+});
+
+whenChoices.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-when]");
+  if (!button || button.dataset.when === choice.when) return;
+  setWhen(button.dataset.when);
+  refreshAvailability();
+  saveChoice();
+  render();
+});
+
+function watchChoices(container, selected) {
+  container.addEventListener("change", () => {
+    selected.clear();
+    container.querySelectorAll("input:checked").forEach((input) => selected.add(input.value));
+    refreshAvailability();
+    saveChoice();
+    render();
+  });
+}
+
+watchChoices(whoChoices, choice.who);
+watchChoices(whereChoices, choice.where);
+watchChoices(rocketChoices, choice.rocket);
+
+function canScroll(element, deltaY) {
+  const overflow = getComputedStyle(element).overflowY;
+  if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay") return false;
+  if (element.scrollHeight <= element.clientHeight + 1) return false;
+  if (deltaY < 0) return element.scrollTop > 0;
+  return element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+}
+
+settingsPanel.addEventListener("wheel", (event) => {
+  let node = event.target instanceof Element ? event.target : settingsPanel;
+  while (node && settings.contains(node)) {
+    if (canScroll(node, event.deltaY)) return;
+    node = node.parentElement;
+  }
+  event.preventDefault();
+}, { passive: false });
+
+document.addEventListener("click", (event) => {
+  if (settingsPanel.hidden || settings.contains(event.target)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  settingsPanel.hidden = true;
+  settingsOpen.setAttribute("aria-expanded", "false");
+}, true);
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || settingsPanel.hidden) return;
+  settingsPanel.hidden = true;
+  settingsOpen.setAttribute("aria-expanded", "false");
+});
+
+function applyViewChrome() {
+  viewBar.querySelectorAll("[data-view]").forEach((button) => {
+    const on = button.dataset.view === view;
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const week = whenChoices.querySelector('[data-when="week"]');
+  const month = whenChoices.querySelector('[data-when="month"]');
+  if (week) week.textContent = view === "past" ? "Last 7 days" : "Next 7 days";
+  if (month) month.textContent = view === "past" ? "Last 30 days" : "Next 30 days";
+  if (whenSection) whenSection.hidden = view === "inflight";
+}
+
+function setView(next) {
+  view = next === "inflight" || next === "past" ? next : "upcoming";
+  try {
+    localStorage.setItem("launch-view", view);
+  } catch (error) {
+    // The page still switches for this visit if storage is blocked.
+  }
+  applyViewChrome();
+  if (!launches.length) return;
+  buildSettings();
+  render();
+}
+
+viewBar.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-view]");
+  if (!button || button.dataset.view === view) return;
+  setView(button.dataset.view);
+});
+
+applyViewChrome();
+
+async function load(attempt, quiet) {
+  if (!quiet && !launches.length) statusLine.textContent = "Getting the launch list";
+  let response;
+  try {
+    response = await fetch("/api/launches");
+  } catch (problem) {
+    if (quiet && launches.length) return;
+    fail("The launch list did not load. Keep this page open from the local site, then refresh.");
+    return;
+  }
+
+  if (!response.ok) {
+    let retryAfter = 45;
+    try {
+      const problem = await response.json();
+      if (problem.retryAfter) retryAfter = Number(problem.retryAfter);
+    } catch (problem) {
+      retryAfter = 45;
+    }
+    if (quiet && launches.length) return;
+    if ((attempt || 0) < 2) {
+      const pause = Math.max(5, Math.min(retryAfter || 45, 180));
+      fail("Launch Library asked for a short wait. This page will try again on its own.");
+      window.setTimeout(() => load((attempt || 0) + 1), pause * 1000);
+      return;
+    }
+    fail("The launch list is unavailable right now. Refresh in a minute.");
+    return;
+  }
+
+  const data = await response.json();
+  pastError = Boolean(data.pastError);
+  savedList = Boolean(data.stale);
+  launches = (data.launches || []).filter((launch) => {
+    if (!launch.net) return false;
+    if (phaseOf(launch) !== "upcoming") return true;
+    return new Date(launch.net).getTime() > Date.now() - 60 * 1000;
+  });
+
+  if (!launches.length) {
+    loading.hidden = true;
+    error.hidden = true;
+    settings.hidden = false;
+    render();
+    return;
+  }
+
+  loading.hidden = true;
+  error.hidden = true;
+  settings.hidden = false;
+  buildSettings();
+  render();
+  if (savedList && !quiet) scheduleRefresh(0);
+}
+
+function scheduleRefresh(attempt) {
+  if (attempt > 1) return;
+  window.setTimeout(async () => {
+    await load(0, true);
+    if (savedList) scheduleRefresh(attempt + 1);
+  }, attempt === 0 ? 4000 : 12000);
+}
+
+const brandName = document.querySelector("#brand-name");
+const sliceRockets = document.querySelector("#slice-hit");
+let roomStarted = false;
+
+function showRoom(room) {
+  const rockets = room === "rockets";
+  document.documentElement.dataset.room = rockets ? "rockets" : "home";
+  brandName.textContent = rockets ? "Launches" : "Pie Inc.";
+  document.title = rockets ? "Launches" : "Pie Inc.";
+  try {
+    localStorage.setItem("pie-room", document.documentElement.dataset.room);
+  } catch (error) {
+    // The page still switches for this visit if storage is blocked.
+  }
+  if (rockets && !roomStarted) {
+    roomStarted = true;
+    load();
+  } else if (rockets && !missionNow.hidden) {
+    placeMission(missionNow);
+  }
+}
+
+const homeNote = document.querySelector("#home-note");
+const homeNoteRest = homeNote.textContent;
+const rocketsNote = "Launch times, the rocket, and how the flight is going.";
+function showSliceNote(on) {
+  homeNote.textContent = on ? rocketsNote : homeNoteRest;
+}
+sliceRockets.addEventListener("mouseenter", () => showSliceNote(true));
+sliceRockets.addEventListener("mouseleave", () => showSliceNote(false));
+sliceRockets.addEventListener("focus", () => showSliceNote(true));
+sliceRockets.addEventListener("blur", () => showSliceNote(false));
+sliceRockets.addEventListener("click", () => showRoom("rockets"));
+sliceRockets.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  showRoom("rockets");
+});
+document.querySelector("#brand").addEventListener("click", () => {
+  if (document.documentElement.dataset.room === "rockets") showRoom("home");
+});
+
+if (document.documentElement.dataset.room === "rockets") showRoom("rockets");
+else {
+  roomStarted = true;
+  load();
+}
+setInterval(tick, 1000);

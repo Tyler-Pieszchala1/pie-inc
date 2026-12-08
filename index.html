@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pie Inc.</title>
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <script>
+    try {
+      var savedTheme = localStorage.getItem("launch-theme");
+      document.documentElement.dataset.theme = savedTheme === "light" ? "light" : "dark";
+      document.documentElement.dataset.room = localStorage.getItem("pie-room") === "rockets" ? "rockets" : "home";
+    } catch (error) {
+      document.documentElement.dataset.theme = "dark";
+      document.documentElement.dataset.room = "home";
+    }
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <button class="brand" id="brand" type="button">
+      <svg class="brand-mark" viewBox="0 0 391 517" role="img" aria-label="Pie Inc.">
+        <path class="pie-letter" fill-rule="evenodd" d="M 23 0 H 190.5 A 200 200 0 0 1 190.5 400 H 96 V 517 H 1 V 22 A 22 22 0 0 1 23 0 Z M 315.5 200 A 125 125 0 1 1 65.5 200 A 125 125 0 1 1 315.5 200 Z"/>
+        <circle class="pie-crust" cx="190.5" cy="200" r="125"/>
+        <path class="pie-slice" d="M 190.5 200 L 315.5 200 A 125 125 0 0 0 267.458 101.499 Z"/>
+      </svg>
+      <p class="mark" id="brand-name">Pie Inc.</p>
+    </button>
+    <div class="top-side">
+      <p class="status" id="status-line">Loading the list</p>
+      <div class="theme" id="theme" role="tablist" aria-label="Light or dark">
+        <button class="segment" type="button" role="tab" data-theme-choice="dark" aria-pressed="true" aria-selected="true">Dark</button>
+        <button class="segment" type="button" role="tab" data-theme-choice="light" aria-pressed="false" aria-selected="false">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="home" id="home">
+    <h1>Pick a slice.</h1>
+    <svg class="pie-svg" viewBox="0 0 200 200" aria-label="A pie. The rockets slice is ready.">
+      <g class="pie-base">
+        <path d="M 100 100 L 167.55 61 A 78 78 0 0 1 167.55 139 Z"/>
+        <path d="M 100 100 L 167.55 139 A 78 78 0 0 1 100 178 Z"/>
+        <path d="M 100 100 L 100 178 A 78 78 0 0 1 32.45 139 Z"/>
+        <path d="M 100 100 L 32.45 139 A 78 78 0 0 1 32.45 61 Z"/>
+        <path d="M 100 100 L 32.45 61 A 78 78 0 0 1 100 22 Z"/>
+      </g>
+      <g class="pie-edge">
+        <path d="M 167.55 61 A 78 78 0 0 1 167.55 139"/>
+        <path d="M 167.55 139 A 78 78 0 0 1 100 178"/>
+        <path d="M 100 178 A 78 78 0 0 1 32.45 139"/>
+        <path d="M 32.45 139 A 78 78 0 0 1 32.45 61"/>
+        <path d="M 32.45 61 A 78 78 0 0 1 100 22"/>
+      </g>
+      <g class="pie-cuts">
+        <line x1="100" y1="100" x2="100" y2="22"/>
+        <line x1="100" y1="100" x2="167.55" y2="61"/>
+        <line x1="100" y1="100" x2="167.55" y2="139"/>
+        <line x1="100" y1="100" x2="100" y2="178"/>
+        <line x1="100" y1="100" x2="32.45" y2="139"/>
+        <line x1="100" y1="100" x2="32.45" y2="61"/>
+      </g>
+      <g id="slice-tan">
+        <path class="pie-base" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>
+      </g>
+      <g id="slice-rockets">
+        <path class="pie-ready" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>
+        <path class="pie-edge" d="M 100 22 A 78 78 0 0 1 167.55 61"/>
+        <g class="slice-mark" transform="translate(121.5 63) rotate(30)">
+          <path d="M 0 -11 C 4.2 -6 5.2 -2 5.2 3 L 5.2 6.5 L -5.2 6.5 L -5.2 3 C -5.2 -2 -4.2 -6 0 -11 Z"/>
+          <path d="M -5.2 2 L -10.5 8.5 L -5.2 6 Z"/>
+          <path d="M 5.2 2 L 10.5 8.5 L 5.2 6 Z"/>
+          <circle class="slice-window" cx="0" cy="-1" r="1.8"/>
+        </g>
+      </g>
+      <g id="slice-hit" tabindex="0" role="button" aria-label="Rockets">
+        <path class="slice-hit" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>
+        <path class="slice-hit" transform="translate(6 -10)" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>
+        <path class="slice-hit" transform="translate(16 -28)" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>
+      </g>
+    </svg>
+    <p class="home-note" id="home-note">Rockets is ready. The rest of the pie can wait.</p>
+  </section>
+
+  <main id="tracker">
+    <div class="toolbar">
+      <div class="audience" id="audience" role="tablist" aria-label="How the page explains launches">
+        <button class="segment" type="button" role="tab" data-audience="technical" aria-pressed="false" aria-selected="false" aria-describedby="tip-technical">I know this</button>
+        <button class="segment" type="button" role="tab" data-audience="plain" aria-pressed="true" aria-selected="true" aria-describedby="tip-plain">New here</button>
+        <p class="tip" id="tip-plain" role="tooltip">Plain words for the orbit, the landing, and the rocket.</p>
+        <p class="tip" id="tip-technical" role="tooltip">Technical names, the way launch reports write them.</p>
+      </div>
+      <div class="view" id="view" role="tablist" aria-label="Which launches">
+        <button class="segment" type="button" role="tab" data-view="upcoming" aria-pressed="true">Coming up</button>
+        <button class="segment" type="button" role="tab" data-view="inflight" aria-pressed="false">In flight</button>
+        <button class="segment" type="button" role="tab" data-view="past" aria-pressed="false">Past</button>
+      </div>
+      <div class="settings" id="settings">
+        <button class="settings-open" id="settings-open" type="button" aria-expanded="false" aria-controls="settings-panel">Settings</button>
+        <div class="settings-panel" id="settings-panel" hidden>
+          <div class="settings-head">
+            <p>Choose what to show. Leave a group empty to include all of it.</p>
+            <button class="settings-clear" id="settings-clear" type="button">Show everything</button>
+          </div>
+          <div class="settings-grid">
+            <section id="when-section">
+              <h2>When</h2>
+              <div class="when-choices" id="when-choices">
+                <button type="button" data-when="all" aria-pressed="true">Any time</button>
+                <button type="button" data-when="week" aria-pressed="false">Next 7 days</button>
+                <button type="button" data-when="month" aria-pressed="false">Next 30 days</button>
+              </div>
+            </section>
+            <section>
+              <h2>Who</h2>
+              <div class="choices" id="who-choices"></div>
+            </section>
+            <section>
+              <h2>Where</h2>
+              <div class="choices" id="where-choices"></div>
+            </section>
+            <section>
+              <h2>Rocket</h2>
+              <div class="choices" id="rocket-choices"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="loading" id="loading"><span class="loading-mark" aria-hidden="true"></span>Getting the launch list. This can take a few seconds.</p>
+    <p class="error" id="error" hidden></p>
+    <p class="saved-note" id="saved-note" hidden>Showing the last saved list while Launch Library is busy.</p>
+
+    <section class="hero" id="hero" hidden>
+      <div class="hero-top">
+        <div class="hero-name">
+          <div class="hero-kicker">
+            <p class="eyebrow" id="eyebrow">Next launch</p>
+            <p class="pill" id="pill"></p>
+          </div>
+          <h1 id="title"></h1>
+          <p class="vehicle" id="vehicle"></p>
+          <p class="booster-line" id="booster-line" hidden></p>
+          <div class="when" id="when"></div>
+        </div>
+        <figure class="shot" id="shot" hidden>
+          <img id="photo" alt="">
+        </figure>
+      </div>
+      <div class="hero-copy">
+        <p class="count-note" id="count-note" hidden>Since liftoff</p>
+        <div class="count" id="count" aria-live="polite">
+          <div><span id="days">--</span><small>days</small></div>
+          <div><span id="hours">--</span><small>hours</small></div>
+          <div><span id="minutes">--</span><small>min</small></div>
+          <div><span id="seconds">--</span><small>sec</small></div>
+        </div>
+        <ol class="mission-now steps" id="mission-now" hidden></ol>
+        <p class="mission-note" id="mission-note" hidden>These times are the planned callouts, counted from liftoff.</p>
+        <p class="outcome" id="outcome" hidden></p>
+        <p class="meta" id="meta"></p>
+        <p class="route" id="route" hidden></p>
+        <p class="brief" id="brief" hidden></p>
+        <p class="desc" id="desc"></p>
+        <button class="more" id="more" type="button" hidden aria-expanded="false">See more</button>
+        <div class="hero-actions">
+          <a class="watch" id="watch" hidden target="_blank" rel="noreferrer">Watch the livestream</a>
+          <button class="details" id="open-next" type="button">Rocket and flight</button>
+        </div>
+      </div>
+    </section>
+
+    <p class="empty" id="empty" hidden>Nothing in this view.</p>
+    <section class="later" id="later" hidden>
+      <h2 id="later-title">After that</h2>
+      <p class="list-note">Click any launch for the rocket and the flight.</p>
+      <ol id="list"></ol>
+    </section>
+  </main>
+
+  <dialog id="detail">
+    <div class="detail-top">
+      <div class="audience" id="detail-audience" role="tablist" aria-label="How this launch is explained">
+        <button class="segment" type="button" role="tab" data-audience="technical" aria-pressed="false" aria-selected="false">I know this</button>
+        <button class="segment" type="button" role="tab" data-audience="plain" aria-pressed="true" aria-selected="true">New here</button>
+      </div>
+      <button class="close" id="detail-close" type="button">Close</button>
+    </div>
+    <h2 id="detail-title"></h2>
+    <p class="pill" id="detail-status"></p>
+    <div class="when" id="detail-when"></div>
+    <p class="until" id="detail-until"></p>
+    <figure class="shot" id="detail-shot" hidden>
+      <img id="detail-photo" alt="">
+    </figure>
+
+    <div class="detail-grid">
+      <section>
+        <h3>The flight</h3>
+        <p class="detail-copy" id="detail-result" hidden></p>
+        <p class="detail-copy" id="detail-brief" hidden></p>
+        <ol class="steps" id="detail-steps" hidden></ol>
+        <p class="detail-lead" id="detail-mission"></p>
+        <p class="detail-copy" id="detail-desc"></p>
+        <dl id="detail-flight"></dl>
+        <p class="detail-copy" id="detail-landing"></p>
+        <p class="detail-copy" id="detail-watch-note" hidden></p>
+        <div class="detail-links">
+          <a class="watch" id="detail-watch" hidden target="_blank" rel="noreferrer">Watch the livestream</a>
+          <a class="details" id="detail-info" hidden target="_blank" rel="noreferrer">Official page</a>
+        </div>
+      </section>
+      <section>
+        <h3>The rocket</h3>
+        <p class="detail-lead" id="detail-rocket-name"></p>
+        <p class="detail-copy" id="detail-rocket-desc"></p>
+        <p class="detail-copy" id="detail-size" hidden></p>
+        <div class="stats" id="detail-stats"></div>
+        <dl id="detail-rocket"></dl>
+        <div class="detail-links">
+          <a class="details" id="detail-rocket-link" hidden target="_blank" rel="noreferrer">Rocket page</a>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
+  <footer>
+    <p>Times are shown in Eastern time and UTC. Launch times come from <a href="https://thespacedevs.com/" target="_blank" rel="noreferrer">Launch Library</a>.</p>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
