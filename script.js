@@ -1799,22 +1799,29 @@ function scheduleRefresh(attempt) {
 
 const brandName = document.querySelector("#brand-name");
 const sliceRockets = document.querySelector("#slice-hit");
+const sliceGrades = document.querySelector("#slice-grades-hit");
 let roomStarted = false;
 
+function roomTitle(room) {
+  if (room === "rockets") return "Launches";
+  if (room === "grades") return "Grades";
+  return "Pie Inc.";
+}
+
 function showRoom(room) {
-  const rockets = room === "rockets";
-  document.documentElement.dataset.room = rockets ? "rockets" : "home";
-  brandName.textContent = rockets ? "Launches" : "Pie Inc.";
-  document.title = rockets ? "Launches" : "Pie Inc.";
+  const next = room === "rockets" || room === "grades" ? room : "home";
+  document.documentElement.dataset.room = next;
+  brandName.textContent = roomTitle(next);
+  document.title = roomTitle(next);
   try {
-    localStorage.setItem("pie-room", document.documentElement.dataset.room);
+    localStorage.setItem("pie-room", next);
   } catch (error) {
     // The page still switches for this visit if storage is blocked.
   }
-  if (rockets && !roomStarted) {
+  if (next === "rockets" && !roomStarted) {
     roomStarted = true;
     load();
-  } else if (rockets && !missionNow.hidden) {
+  } else if (next === "rockets" && !missionNow.hidden) {
     placeMission(missionNow);
   }
 }
@@ -1822,25 +1829,38 @@ function showRoom(room) {
 const homeNote = document.querySelector("#home-note");
 const homeNoteRest = homeNote.textContent;
 const rocketsNote = "Launch times, the rocket, and how the flight is going.";
-function showSliceNote(on) {
-  homeNote.textContent = on ? rocketsNote : homeNoteRest;
+const gradesNote = "Scores, weights, and what you need on the final.";
+let sliceHint = "";
+
+function showSliceNote(kind) {
+  sliceHint = kind || "";
+  if (sliceHint === "rockets") homeNote.textContent = rocketsNote;
+  else if (sliceHint === "grades") homeNote.textContent = gradesNote;
+  else homeNote.textContent = homeNoteRest;
 }
-sliceRockets.addEventListener("mouseenter", () => showSliceNote(true));
-sliceRockets.addEventListener("mouseleave", () => showSliceNote(false));
-sliceRockets.addEventListener("focus", () => showSliceNote(true));
-sliceRockets.addEventListener("blur", () => showSliceNote(false));
-sliceRockets.addEventListener("click", () => showRoom("rockets"));
-sliceRockets.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" && event.key !== " ") return;
-  event.preventDefault();
-  showRoom("rockets");
-});
+
+function bindSlice(el, room, kind) {
+  el.addEventListener("mouseenter", () => showSliceNote(kind));
+  el.addEventListener("mouseleave", () => showSliceNote(""));
+  el.addEventListener("focus", () => showSliceNote(kind));
+  el.addEventListener("blur", () => showSliceNote(""));
+  el.addEventListener("click", () => showRoom(room));
+  el.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    showRoom(room);
+  });
+}
+
+bindSlice(sliceRockets, "rockets", "rockets");
+bindSlice(sliceGrades, "grades", "grades");
 document.querySelector("#brand").addEventListener("click", () => {
-  if (document.documentElement.dataset.room === "rockets") showRoom("home");
+  if (document.documentElement.dataset.room !== "home") showRoom("home");
 });
 
-if (document.documentElement.dataset.room === "rockets") showRoom("rockets");
-else {
+const openingRoom = document.documentElement.dataset.room;
+if (openingRoom === "rockets" || openingRoom === "grades") showRoom(openingRoom);
+if (openingRoom !== "rockets") {
   roomStarted = true;
   load();
 }
