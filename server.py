@@ -26,10 +26,11 @@ PREVIOUS_API = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode
 CACHE_SECONDS = 600
 cache = {"at": 0.0, "payload": None, "retry_at": 0.0}
 fetch_lock = threading.Lock()
-PAGES = ("index.html", "script.js", "styles.css")
+PAGES = ("index.html", "script.js", "grades.js", "styles.css")
 PAGE_TYPES = {
     "index.html": "text/html; charset=utf-8",
     "script.js": "text/javascript; charset=utf-8",
+    "grades.js": "text/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
 }
 static_files = {}

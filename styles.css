@@ -6,9 +6,10 @@ html { background: var(--bg); }
 body { margin: 0px; min-height: 100vh; background: radial-gradient(ellipse at top, var(--glow) 0%, var(--bg) 46%); color: var(--ink); font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif; line-height: 1.45; }
 a { color: inherit; }
 .top, main, footer, .home { width: min(980px, 100% - 2.5rem); margin-inline: auto; }
-html[data-room="home"] #tracker, html[data-room="home"] footer { display: none; }
-html[data-room="rockets"] #home { display: none; }
-html[data-room="home"] #status-line { visibility: hidden; }
+html[data-room="home"] #tracker, html[data-room="home"] #grades, html[data-room="home"] footer { display: none; }
+html[data-room="rockets"] #home, html[data-room="rockets"] #grades { display: none; }
+html[data-room="grades"] #home, html[data-room="grades"] #tracker, html[data-room="grades"] #launch-footer { display: none; }
+html[data-room="home"] #status-line, html[data-room="grades"] #status-line { visibility: hidden; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.4rem 0px 0px; }
 .brand { display: flex; align-items: center; gap: 0.65rem; border: 0px; padding: 0px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .brand-mark { width: 1.7rem; height: auto; display: block; }
@@ -37,10 +38,14 @@ g.pie-edge { pointer-events: none; }
 .slice-mark { pointer-events: none; }
 .slice-mark path { fill: #F3F5F7; }
 .slice-window { fill: #121417; }
-#slice-tan, #slice-rockets { transform-box: view-box; transform-origin: 100px 100px; transition: transform 0.18s ease; pointer-events: none; }
+#slice-tan, #slice-rockets, #slice-grades-tan, #slice-grades { transform-box: view-box; transform-origin: 100px 100px; transition: transform 0.18s ease; pointer-events: none; }
 .slice-hit { fill: transparent; cursor: pointer; }
+.slice-mark-grades rect { fill: #F3F5F7; }
+.slice-mark-grades line { stroke: #121417; stroke-width: 1.6; stroke-linecap: round; }
 .pie-svg:has(#slice-hit:hover) #slice-tan, .pie-svg:has(#slice-hit:focus-visible) #slice-tan { transform: translate(6px, -10px); }
 .pie-svg:has(#slice-hit:hover) #slice-rockets, .pie-svg:has(#slice-hit:focus-visible) #slice-rockets { transform: translate(16px, -28px); }
+.pie-svg:has(#slice-grades-hit:hover) #slice-grades-tan, .pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades-tan { transform: translate(8px, 0); }
+.pie-svg:has(#slice-grades-hit:hover) #slice-grades, .pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades { transform: translate(22px, 0); }
 .hero { display: grid; grid-template-columns: 1fr; gap: 1.4rem; padding: 0.35rem 0px 0.5rem; cursor: pointer; }
 .hero-top { display: grid; grid-template-columns: minmax(0px, 1fr); gap: 1.4rem; align-items: stretch; }
 .hero-top:has(#shot:not([hidden])) { grid-template-columns: minmax(0px, 1.05fr) minmax(16rem, 0.95fr); }
@@ -178,3 +183,39 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .settings-grid { grid-template-columns: 1fr; }
 }
 .saved-note { margin: 1.25rem 0px 0px; color: var(--muted); font-size: 0.92rem; }
+.grades-intro { padding: 0.9rem 0 0; }
+.grades-intro h1 { max-width: 12ch; margin-top: 0.25rem; font-size: clamp(2.2rem, 5vw, 3.4rem); }
+.grades-lead { max-width: 34rem; margin: 0.55rem 0 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.98rem; }
+.grades-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(16rem, 0.85fr); gap: 1.4rem 1.8rem; align-items: start; margin: 1.2rem 0 2.4rem; }
+.grades-board-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.grades-board h2, .grades-final h2 { margin: 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+.grades-cols, .grade-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(4.8rem, 0.7fr) minmax(4.8rem, 0.7fr) auto; gap: 0.55rem; align-items: center; }
+.grades-cols { margin-top: 0.7rem; padding: 0 0.15rem 0.4rem; border-bottom: 1px solid var(--line); color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; }
+.grades-rows { display: grid; }
+.grade-row { padding: 0.55rem 0.15rem; border-bottom: 1px solid var(--line); }
+.grade-row input { width: 100%; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.55rem 0.65rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; }
+.grade-row input:focus, .grades-final-fields input:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
+.grade-row input[type="number"] { font-variant-numeric: tabular-nums; }
+.grade-remove { border: 0; background: transparent; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+.grade-remove:hover { color: var(--hold); }
+.grades-result { position: sticky; top: 1rem; display: grid; gap: 0.9rem; }
+.grades-now, .grades-final { padding: 0.95rem 0 0; border-top: 1px solid var(--line); }
+.grades-figure { margin: 0.4rem 0 0; font-size: clamp(2.3rem, 5vw, 3.4rem); font-weight: 500; letter-spacing: -0.045em; line-height: 0.92; color: var(--amber); font-variant-numeric: tabular-nums; }
+.grades-needed { color: var(--ink); }
+.grades-needed.is-go { color: var(--go); }
+.grades-needed.is-hold { color: var(--hold); }
+.grades-note { margin: 0.4rem 0 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.88rem; }
+.grades-final-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin: 0.7rem 0 0.2rem; }
+.grades-final-fields label { display: grid; gap: 0.3rem; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.grades-final-fields input { width: 100%; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.55rem 0.65rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) {
+  .grades-layout { grid-template-columns: 1fr; }
+  .grades-result { position: static; }
+}
+@media (max-width: 760px) {
+  .grades-cols { display: none; }
+  .grade-row { grid-template-columns: 1fr 1fr; gap: 0.55rem; padding: 0.75rem 0; }
+  .grade-row input[data-field="name"] { grid-column: 1 / -1; }
+  .grade-remove { justify-self: start; }
+  .grades-final-fields { grid-template-columns: 1fr; }
+}
