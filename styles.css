@@ -76,10 +76,10 @@ g.pie-edge { pointer-events: none; }
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
 .home-tip.is-on { opacity: 1; transform: translateY(0); }
-.home-tip[data-kind="grades"] { left: 84%; top: 52%; }
+.home-tip[data-kind="grades"] { left: 92%; top: 58%; }
 @media (max-width: 760px) {
   .home-tip { left: 66%; top: 14%; }
-  .home-tip[data-kind="grades"] { left: 78%; top: 50%; }
+  .home-tip[data-kind="grades"] { left: 84%; top: 56%; }
 }
 .hero { display: grid; grid-template-columns: 1fr; gap: 1.4rem; padding: 0.35rem 0px 0.5rem; cursor: pointer; }
 .hero-top { display: grid; grid-template-columns: minmax(0px, 1fr); gap: 1.4rem; align-items: stretch; }
