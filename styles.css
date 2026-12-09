@@ -31,13 +31,12 @@ html[data-room="home"] #status-line, html[data-room="grades"] #status-line { vis
 .home-note { margin: 0; max-width: 28rem; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.95rem; letter-spacing: 0.01em; }
 .home-pie-wrap { position: relative; display: grid; place-items: center; width: min(22rem, 86vw); }
 .pie-svg { width: 100%; height: auto; overflow: visible; }
+.pie-gap { fill: #000000; pointer-events: none; }
 .pie-base { fill: var(--gold); }
 .pie-ready { fill: var(--hold); }
-.pie-cuts { stroke: var(--bg); stroke-width: 3.5; stroke-linecap: butt; pointer-events: none; }
-.pie-ready-seam { pointer-events: none; }
-.pie-ready-seam-fill { fill: var(--crust-edge); }
-.pie-ready-seam-stroke { fill: none; stroke: var(--crust-edge); stroke-width: 2.4; stroke-linecap: butt; }
-.pie-edge { fill: none; stroke: var(--crust-edge); stroke-width: 8; }
+.pie-cuts { stroke: #000000; stroke-width: 3.5; stroke-linecap: butt; stroke-linejoin: miter; pointer-events: none; }
+.pie-ready-seam { stroke: var(--crust-edge); stroke-width: 5; stroke-linecap: butt; fill: none; pointer-events: none; }
+.pie-edge { fill: none; stroke: var(--crust-edge); stroke-width: 8; stroke-linecap: butt; }
 g.pie-edge { pointer-events: none; }
 .slice-mark { pointer-events: none; }
 .slice-mark path { fill: var(--on-hold); }
@@ -45,22 +44,33 @@ g.pie-edge { pointer-events: none; }
 #slice-tan, #slice-rockets, #slice-grades-tan, #slice-grades {
   transform-box: view-box;
   transform-origin: 100px 100px;
-  transition: transform 0.12s ease;
+  transition: transform 0.12s ease, filter 0.12s ease;
   filter: none;
   pointer-events: none;
 }
 .slice-hit { fill: transparent; cursor: pointer; }
 .slice-mark-grades rect { fill: var(--on-hold); }
 .slice-mark-grades line { stroke: var(--on-hold-ink); stroke-width: 1.6; stroke-linecap: round; }
-.pie-svg:has(#slice-hit:hover) #slice-tan, .pie-svg:has(#slice-hit:focus-visible) #slice-tan { transform: translate(7px, -12px); }
-.pie-svg:has(#slice-hit:hover) #slice-rockets, .pie-svg:has(#slice-hit:focus-visible) #slice-rockets {
-  transform: translate(18px, -30px);
-  filter: drop-shadow(0 10px 14px color-mix(in srgb, var(--hold) 45%, transparent)) drop-shadow(0 0 16px color-mix(in srgb, var(--accent) 34%, transparent));
+/* Pie cut: fill + crust ride together along slice angle; black gap underneath */
+.pie-svg:has(#slice-hit:hover) #slice-tan,
+.pie-svg:has(#slice-hit:focus-visible) #slice-tan,
+.pie-svg:has(#slice-hit:hover) #slice-rockets,
+.pie-svg:has(#slice-hit:focus-visible) #slice-rockets {
+  transform: translate(7px, -12px);
 }
-.pie-svg:has(#slice-grades-hit:hover) #slice-grades-tan, .pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades-tan { transform: translate(10px, 0); }
-.pie-svg:has(#slice-grades-hit:hover) #slice-grades, .pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades {
-  transform: translate(24px, 0);
-  filter: drop-shadow(0 10px 14px color-mix(in srgb, var(--hold) 45%, transparent)) drop-shadow(0 0 16px color-mix(in srgb, var(--accent) 34%, transparent));
+.pie-svg:has(#slice-hit:hover) #slice-rockets,
+.pie-svg:has(#slice-hit:focus-visible) #slice-rockets {
+  filter: drop-shadow(0 8px 12px color-mix(in srgb, var(--backdrop) 50%, transparent));
+}
+.pie-svg:has(#slice-grades-hit:hover) #slice-grades-tan,
+.pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades-tan,
+.pie-svg:has(#slice-grades-hit:hover) #slice-grades,
+.pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades {
+  transform: translate(12px, 0);
+}
+.pie-svg:has(#slice-grades-hit:hover) #slice-grades,
+.pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades {
+  filter: drop-shadow(0 8px 12px color-mix(in srgb, var(--backdrop) 50%, transparent));
 }
 .home-tip {
   position: absolute;
