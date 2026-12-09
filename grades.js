@@ -25,10 +25,16 @@
   const neededNote = document.querySelector("#grades-needed-note");
   const remainingEl = document.querySelector("#grades-remaining");
   const goalEl = document.querySelector("#grades-goal");
+  const trialScoreEl = document.querySelector("#grades-trial-score");
+  const trialLabel = document.querySelector("#grades-trial-label");
+  const goalWrap = document.querySelector("#grades-goal-wrap");
+  const trialWrap = document.querySelector("#grades-trial-wrap");
   const solveForEl = document.querySelector("#grades-solve-for");
   const assumeOtherEl = document.querySelector("#grades-assume-other");
   const assumeWrap = document.querySelector("#grades-assume-wrap");
   const neededCheck = document.querySelector("#grades-needed-check");
+  const neededEyebrow = document.querySelector("#grades-needed-eyebrow");
+  const goalDirectionBar = document.querySelector("#grades-goal-direction");
   const scoreModeBar = document.querySelector("#grades-score-mode");
   const scoresHint = document.querySelector("#grades-scores-hint");
 
@@ -117,6 +123,8 @@
       id: partial?.id || uid(),
       name: partial?.name != null ? String(partial.name) : "New course",
       goal: String(partial?.goal ?? "90"),
+      trialScore: partial?.trialScore == null ? "" : String(partial.trialScore),
+      goalDirection: partial?.goalDirection === "item" ? "item" : "course",
       scoreMode: partial?.scoreMode === "points" ? "points" : "percent",
       solveFor: partial?.solveFor != null ? String(partial.solveFor) : "auto",
       assumeOther: partial?.assumeOther == null ? "" : String(partial.assumeOther),
@@ -413,47 +421,111 @@
     return remaining.slice().sort((a, b) => b.courseWeight - a.courseWeight)[0].id;
   }
 
-  function goalNeeded(result) {
-    const { course, earned, doneWeight, remainWeight, totalWeight, remaining, current, goal } = result;
-    if (goal == null || remainWeight <= 0 || totalWeight <= 0) {
-      return { needed: null, target: null, otherWeight: 0, assume: null, projected: null };
-    }
-
+  function resolveTarget(course, remaining) {
     let solveFor = course.solveFor || "auto";
     if (solveFor === "auto") solveFor = pickDefaultSolveFor(remaining);
-    if (solveFor !== "all" && !remaining.some((row) => row.id === solveFor)) {
+    if (solveFor === "all") {
+      return {
+        target: {
+          id: "all",
+          name: "all remaining work",
+          courseWeight: remaining.reduce((sum, row) => sum + row.courseWeight, 0),
+        },
+        others: [],
+        mode: "all",
+      };
+    }
+    if (!remaining.some((row) => row.id === solveFor)) {
       solveFor = pickDefaultSolveFor(remaining);
     }
-
-    if (solveFor === "all" || remaining.length === 1) {
-      const target = solveFor === "all" ? null : remaining[0];
-      const needed = (goal * totalWeight - earned) / remainWeight;
-      const projected = (earned + needed * remainWeight) / totalWeight;
+    if (solveFor === "all") {
       return {
-        needed,
-        target: target || { id: "all", name: "all remaining work", courseWeight: remainWeight },
+        target: {
+          id: "all",
+          name: "all remaining work",
+          courseWeight: remaining.reduce((sum, row) => sum + row.courseWeight, 0),
+        },
+        others: [],
         mode: "all",
-        otherWeight: 0,
-        assume: null,
+      };
+    }
+    const target = remaining.find((row) => row.id === solveFor);
+    const others = remaining.filter((row) => row.id !== target.id);
+    return { target, others, mode: others.length ? "item" : "all" };
+  }
+
+  function goalPlan(result) {
+    const { course, earned, remainWeight, totalWeight, remaining, current, goal } = result;
+    if (remainWeight <= 0 || totalWeight <= 0 || !remaining.length) {
+      return { figure: null, direction: course.goalDirection, target: null, otherWeight: 0, assume: null, projected: null };
+    }
+
+    const { target, others, mode } = resolveTarget(course, remaining);
+    const otherWeight = others.reduce((sum, row) => sum + row.courseWeight, 0);
+    let assume = num(course.assumeOther);
+    if (assume == null) assume = current != null ? current : goal != null ? goal : 0;
+    const direction = course.goalDirection === "item" ? "item" : "course";
+
+    if (direction === "item") {
+      const trial = num(course.trialScore);
+      if (trial == null) {
+        return {
+          figure: null,
+          direction,
+          target,
+          mode,
+          others,
+          otherWeight,
+          assume,
+          projected: null,
+          trial: null,
+        };
+      }
+      const targetWeight = mode === "all" ? remainWeight : target.courseWeight;
+      const otherPart = mode === "all" ? 0 : assume * otherWeight;
+      const projected = (earned + otherPart + trial * targetWeight) / totalWeight;
+      return {
+        figure: projected,
+        direction,
+        target,
+        mode,
+        others,
+        otherWeight,
+        assume,
         projected,
+        trial,
       };
     }
 
-    const target = remaining.find((row) => row.id === solveFor);
-    const others = remaining.filter((row) => row.id !== solveFor);
-    const otherWeight = others.reduce((sum, row) => sum + row.courseWeight, 0);
-    let assume = num(course.assumeOther);
-    if (assume == null) assume = current != null ? current : goal;
-    const needed = (goal * totalWeight - earned - assume * otherWeight) / target.courseWeight;
-    const projected = (earned + assume * otherWeight + needed * target.courseWeight) / totalWeight;
+    if (goal == null) {
+      return {
+        figure: null,
+        direction,
+        target,
+        mode,
+        others,
+        otherWeight,
+        assume,
+        projected: null,
+        trial: null,
+      };
+    }
+
+    const targetWeight = mode === "all" ? remainWeight : target.courseWeight;
+    const otherPart = mode === "all" ? 0 : assume * otherWeight;
+    const needed = (goal * totalWeight - earned - otherPart) / targetWeight;
+    const projected = (earned + otherPart + needed * targetWeight) / totalWeight;
     return {
-      needed,
+      figure: needed,
+      direction,
       target,
-      mode: "item",
+      mode,
       others,
       otherWeight,
       assume,
       projected,
+      trial: null,
+      goal,
     };
   }
 
@@ -505,6 +577,9 @@
     if (document.activeElement !== goalEl) {
       goalEl.value = course.goal;
     }
+    if (document.activeElement !== trialScoreEl) {
+      trialScoreEl.value = course.trialScore;
+    }
     if (document.activeElement !== assumeOtherEl) {
       assumeOtherEl.value = course.assumeOther;
     }
@@ -514,7 +589,13 @@
       button.setAttribute("aria-pressed", on ? "true" : "false");
       button.setAttribute("aria-selected", on ? "true" : "false");
     });
+    goalDirectionBar.querySelectorAll("[data-goal-direction]").forEach((button) => {
+      const on = button.dataset.goalDirection === course.goalDirection;
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+      button.setAttribute("aria-selected", on ? "true" : "false");
+    });
     document.documentElement.dataset.gradeScoreMode = course.scoreMode;
+    document.documentElement.dataset.gradeGoalDirection = course.goalDirection;
     if (scoresHint) {
       scoresHint.textContent =
         course.scoreMode === "points"
@@ -866,20 +947,29 @@
 
   function renderSolveFor(remaining, selected) {
     const focus = document.activeElement === solveForEl;
-    const value = selected || "all";
+    const value = selected || pickDefaultSolveFor(remaining);
     solveForEl.replaceChildren();
-    const all = document.createElement("option");
-    all.value = "all";
-    all.textContent = "All remaining (average)";
-    solveForEl.append(all);
+    if (!remaining.length) {
+      const empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = "No open items";
+      solveForEl.append(empty);
+      return;
+    }
     remaining.forEach((row) => {
       const option = document.createElement("option");
       option.value = row.id;
-      option.textContent = `${row.name} (${formatGrade(row.courseWeight)})`;
+      option.textContent = `${row.name} · ${formatGrade(row.courseWeight)} of course`;
       solveForEl.append(option);
     });
+    if (remaining.length > 1) {
+      const all = document.createElement("option");
+      all.value = "all";
+      all.textContent = "All remaining work (average)";
+      solveForEl.append(all);
+    }
     const exists = [...solveForEl.options].some((option) => option.value === value);
-    solveForEl.value = exists ? value : remaining.length ? pickDefaultSolveFor(remaining) : "all";
+    solveForEl.value = exists ? value : pickDefaultSolveFor(remaining);
     if (focus) solveForEl.focus();
   }
 
@@ -889,7 +979,6 @@
       current,
       doneWeight,
       remainWeight,
-      totalWeight,
       goal,
       remaining,
       categoryWeightSum,
@@ -897,7 +986,7 @@
       exempted,
       projectedIfZeroRemain,
     } = result;
-    const plan = goalNeeded(result);
+    const plan = goalPlan(result);
 
     const overrideWarnings = result.course.categories
       .map((category) => {
@@ -944,14 +1033,21 @@
 
     const selectedSolve =
       result.course.solveFor === "auto" ? pickDefaultSolveFor(remaining) : result.course.solveFor;
-    renderSolveFor(remaining, selectedSolve === "auto" ? pickDefaultSolveFor(remaining) : selectedSolve);
-    const solvingItem = solveForEl.value !== "all";
+    renderSolveFor(remaining, selectedSolve);
+    const direction = result.course.goalDirection === "item" ? "item" : "course";
+    const solvingItem = solveForEl.value && solveForEl.value !== "all";
+    goalWrap.hidden = direction !== "course";
+    trialWrap.hidden = direction !== "item";
     assumeWrap.hidden = !solvingItem || remaining.length <= 1;
+    if (plan.target) {
+      trialLabel.textContent = `Score on ${plan.target.name} %`;
+    }
     neededEl.classList.remove("is-go", "is-hold");
     remainingEl.replaceChildren();
     neededCheck.hidden = true;
 
     if (remainWeight <= 0) {
+      neededEyebrow.textContent = "Course grade";
       neededEl.textContent = current == null ? "—" : formatGrade(current);
       if (current == null) {
         neededNote.textContent = "Nothing left open yet.";
@@ -965,53 +1061,79 @@
         neededNote.textContent = `All scored work is in, short of a ${formatGrade(goal)} goal.`;
         remainingEl.hidden = true;
       } else {
-        neededNote.textContent = "Set a goal overall %.";
+        neededNote.textContent = "Set a course grade you want, or enter a trial score.";
         remainingEl.hidden = true;
       }
       return;
     }
 
-    if (goal == null) {
-      neededEl.textContent = "—";
-      neededNote.textContent = "Set a goal overall %.";
-      remainingEl.hidden = true;
-      return;
-    }
+    const { figure, target, mode, assume, otherWeight, projected, trial } = plan;
 
-    const { needed, target, mode, assume, otherWeight, projected } = plan;
-    neededEl.textContent = formatGrade(needed);
-
-    if (needed <= 0) {
-      neededEl.classList.add("is-go");
-      neededNote.textContent =
-        mode === "all"
-          ? `You already clear ${formatGrade(goal)} even if remaining work is 0.`
-          : `You already clear ${formatGrade(goal)} even with a 0 on ${target.name}.`;
-    } else if (needed > 100) {
-      neededEl.classList.add("is-hold");
-      neededNote.textContent =
-        mode === "all"
-          ? `You would need above 100% on the ${formatGrade(remainWeight)} still open to hit ${formatGrade(goal)}.`
-          : `You would need above 100% on ${target.name} (${formatGrade(target.courseWeight)}) to hit ${formatGrade(goal)}.`;
+    if (direction === "course") {
+      neededEyebrow.textContent =
+        mode === "all" ? "You need on remaining work" : `You need on ${target.name}`;
+      if (goal == null) {
+        neededEl.textContent = "—";
+        neededNote.textContent = "Enter the course grade you want.";
+        remainingEl.hidden = remaining.length === 0;
+        return;
+      }
+      neededEl.textContent = formatGrade(figure);
+      if (figure <= 0) {
+        neededEl.classList.add("is-go");
+        neededNote.textContent =
+          mode === "all"
+            ? `You already clear a ${formatGrade(goal)} course grade even if remaining work is 0.`
+            : `You already clear a ${formatGrade(goal)} course grade even with a 0 on ${target.name}.`;
+      } else if (figure > 100) {
+        neededEl.classList.add("is-hold");
+        neededNote.textContent =
+          mode === "all"
+            ? `You would need above 100% on remaining work to finish at ${formatGrade(goal)}.`
+            : `You would need above 100% on ${target.name} to finish the course at ${formatGrade(goal)}.`;
+      } else {
+        neededEl.classList.add("is-go");
+        neededNote.textContent =
+          mode === "all"
+            ? `Average this on all open work to finish the course at ${formatGrade(goal)}.`
+            : `Get this on ${target.name} to finish the course at ${formatGrade(goal)}.`;
+      }
+      neededCheck.hidden = false;
+      neededCheck.textContent =
+        mode === "item" && otherWeight > 0
+          ? `If you get ${formatGrade(figure)} on ${target.name} and ${formatGrade(assume)} on the other open work, the course lands at ${formatGrade(projected)}.`
+          : `If you get ${formatGrade(figure)} on that, the course lands at ${formatGrade(projected)}.`;
     } else {
-      neededEl.classList.add("is-go");
+      neededEyebrow.textContent = "Your course grade would be";
+      if (trial == null) {
+        neededEl.textContent = "—";
+        neededNote.textContent = target
+          ? `Enter a score you might get on ${target.name}.`
+          : "Enter a score on the open item.";
+        remainingEl.hidden = remaining.length === 0;
+        return;
+      }
+      neededEl.textContent = formatGrade(figure);
+      if (goal != null && figure + 0.05 >= goal) neededEl.classList.add("is-go");
+      else if (goal != null) neededEl.classList.add("is-hold");
       neededNote.textContent =
         mode === "all"
-          ? `Average at least this on all ${formatGrade(remainWeight)} still open to finish at ${formatGrade(goal)}.`
-          : `Score at least this on ${target.name} (${formatGrade(target.courseWeight)} of the course) to finish at ${formatGrade(goal)}.`;
-    }
-
-    if (mode === "item" && otherWeight > 0) {
-      neededCheck.hidden = false;
-      neededCheck.textContent = `Check: ${formatGrade(needed)} on ${target.name} and ${formatGrade(assume)} on the other ${formatGrade(otherWeight)} open → course ${formatGrade(projected)} (goal ${formatGrade(goal)}).`;
-    } else if (mode === "all") {
-      neededCheck.hidden = false;
-      neededCheck.textContent = `Check: averaging ${formatGrade(needed)} on all open work → course ${formatGrade(projected)} (goal ${formatGrade(goal)}).`;
+          ? `If you average ${formatGrade(trial)} on all remaining work.`
+          : `If you get ${formatGrade(trial)} on ${target.name}${
+              otherWeight > 0 ? ` and ${formatGrade(assume)} on the other open work` : ""
+            }.`;
+      neededCheck.hidden = goal == null;
+      if (goal != null) {
+        neededCheck.textContent =
+          figure + 0.05 >= goal
+            ? `That meets your ${formatGrade(goal)} course goal.`
+            : `That is short of your ${formatGrade(goal)} course goal.`;
+      }
     }
 
     remaining.forEach((row) => {
       const li = document.createElement("li");
-      const mark = plan.target && plan.target.id === row.id ? " ← solving" : "";
+      const mark = plan.target && plan.target.id === row.id ? " ← chosen item" : "";
       li.textContent = `${row.category}: ${row.name} · ${formatGrade(row.courseWeight)}${mark}`;
       remainingEl.append(li);
     });
@@ -1064,14 +1186,29 @@
     paint();
   });
 
+  goalDirectionBar.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-goal-direction]");
+    if (!button) return;
+    activeCourse().goalDirection = button.dataset.goalDirection === "item" ? "item" : "course";
+    save();
+    compute();
+    renderCourses();
+  });
+
   goalEl.addEventListener("input", () => {
     activeCourse().goal = goalEl.value;
     save();
     compute();
   });
 
+  trialScoreEl.addEventListener("input", () => {
+    activeCourse().trialScore = trialScoreEl.value;
+    save();
+    compute();
+  });
+
   solveForEl.addEventListener("change", () => {
-    activeCourse().solveFor = solveForEl.value;
+    activeCourse().solveFor = solveForEl.value || "auto";
     save();
     compute();
   });
