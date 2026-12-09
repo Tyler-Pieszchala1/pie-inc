@@ -32,9 +32,32 @@ PAGE_TYPES = {
     "script.js": "text/javascript; charset=utf-8",
     "grades.js": "text/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
+    "favicon.ico": "image/x-icon",
+    "apple-touch-icon.png": "image/png",
 }
+ALLOWED_STATIC = frozenset(PAGE_TYPES)
 static_files = {}
 map_cache = {}
+map_gate = {"lock": threading.Lock(), "times": [], "inflight": 0}
+MAP_MAX_INFLIGHT = 2
+MAP_MAX_PER_MINUTE = 30
+MAP_MAX_BYTES = 2 * 1024 * 1024
+MAP_CACHE_LIMIT = 12
+SECURITY_HEADERS = (
+    ("Content-Security-Policy",
+     "default-src 'self'; "
+     "img-src 'self' data: https:; "
+     "style-src 'self' 'unsafe-inline'; "
+     "script-src 'self' 'unsafe-inline'; "
+     "connect-src 'self'; "
+     "frame-ancestors 'none'; "
+     "base-uri 'self'; "
+     "form-action 'self'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+    ("Permissions-Policy", "geolocation=(), microphone=(), camera=()"),
+)
 
 
 class LaunchListError(Exception):
@@ -359,25 +382,91 @@ def load_launches_locked():
     return fetch_fresh()
 
 
+def static_name(path):
+    """Return an allowlisted static file name, or None if the path is not public."""
+    if path in ("/", "/index.html"):
+        return "index.html"
+    if not path.startswith("/") or path.startswith("//"):
+        return None
+    name = path[1:]
+    if not name or "/" in name or "\\" in name or ".." in name or name.startswith("."):
+        return None
+    if name not in ALLOWED_STATIC:
+        return None
+    return name
+
+
+def allow_map_request():
+    """Limit map proxy rate and concurrent upstream fetches."""
+    now = time.time()
+    with map_gate["lock"]:
+        map_gate["times"] = [stamp for stamp in map_gate["times"] if now - stamp < 60]
+        if len(map_gate["times"]) >= MAP_MAX_PER_MINUTE:
+            return False
+        if map_gate["inflight"] >= MAP_MAX_INFLIGHT:
+            return False
+        map_gate["times"].append(now)
+        map_gate["inflight"] += 1
+        return True
+
+
+def release_map_request():
+    with map_gate["lock"]:
+        map_gate["inflight"] = max(0, map_gate["inflight"] - 1)
+
+
+def read_limited(response, limit):
+    chunks = []
+    total = 0
+    while True:
+        chunk = response.read(65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise ValueError("map image too large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
+    def end_headers(self):
+        for header, value in SECURITY_HEADERS:
+            self.send_header(header, value)
+        super().end_headers()
+
     def do_GET(self):
+        self.handle_request(write_body=True)
+
+    def do_HEAD(self):
+        self.handle_request(write_body=False)
+
+    def handle_request(self, write_body):
         path = self.path.split("?", 1)[0]
         if path == "/api/launches":
-            self.send_launches()
+            self.send_launches(write_body=write_body)
             return
         if path == "/api/map":
-            self.send_map()
+            self.send_map(write_body=write_body)
             return
-        name = "index.html" if path in ("/", "/index.html") else path.lstrip("/")
-        if name in PAGES:
-            self.send_page(name)
+        name = static_name(path)
+        if name is None:
+            self.send_error(404, "Not found")
             return
-        super().do_GET()
+        self.send_page(name, write_body=write_body)
 
-    def send_page(self, name):
+    def list_directory(self, path):
+        self.send_error(404, "Not found")
+        return None
+
+    def write_bytes(self, body, write_body):
+        if write_body:
+            self.wfile.write(body)
+
+    def send_page(self, name, write_body=True):
         body = static_files.get(name)
         if body is None:
             try:
@@ -391,9 +480,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self.write_bytes(body, write_body)
 
-    def send_map(self):
+    def send_map(self, write_body=True):
         query = parse_qs(urlparse(self.path).query)
         try:
             south = float(query["south"][0])
@@ -413,6 +502,9 @@ class Handler(SimpleHTTPRequestHandler):
         key = (round(south, 3), round(west, 3), round(north, 3), round(east, 3))
         body = map_cache.get(key)
         if body is None:
+            if not allow_map_request():
+                self.send_error(429, "Map requests are limited")
+                return
             params = urlencode({
                 "bbox": f"{west},{south},{east},{north}",
                 "bboxSR": "4326",
@@ -428,12 +520,14 @@ class Handler(SimpleHTTPRequestHandler):
                 context.load_verify_locations(certifi.where())
             try:
                 with urlopen(request, timeout=20, context=context) as response:
-                    body = response.read()
-            except (HTTPError, URLError, TimeoutError) as error:
+                    body = read_limited(response, MAP_MAX_BYTES)
+            except (HTTPError, URLError, TimeoutError, ValueError) as error:
                 print(error)
+                release_map_request()
                 self.send_error(502, "Map image is unavailable")
                 return
-            if len(map_cache) > 12:
+            release_map_request()
+            if len(map_cache) >= MAP_CACHE_LIMIT:
                 map_cache.clear()
             map_cache[key] = body
 
@@ -442,9 +536,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "public, max-age=86400")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self.write_bytes(body, write_body)
 
-    def send_launches(self):
+    def send_launches(self, write_body=True):
         try:
             body = json.dumps(load_launches()).encode("utf-8")
             status = 200
@@ -464,7 +558,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self.write_bytes(body, write_body)
 
 
 if __name__ == "__main__":
