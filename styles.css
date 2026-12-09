@@ -34,6 +34,7 @@ html[data-room="home"] #status-line, html[data-room="grades"] #status-line { vis
 .pie-base { fill: var(--gold); }
 .pie-ready { fill: var(--hold); }
 .pie-cuts { stroke: var(--bg); stroke-width: 3.5; stroke-linecap: butt; pointer-events: none; }
+.pie-ready-seam { fill: var(--gold); pointer-events: none; }
 .pie-edge { fill: none; stroke: var(--crust-edge); stroke-width: 8; }
 g.pie-edge { pointer-events: none; }
 .slice-mark { pointer-events: none; }
@@ -78,7 +79,7 @@ g.pie-edge { pointer-events: none; }
   box-shadow: 0 10px 24px var(--backdrop);
   pointer-events: none;
   opacity: 0;
-  transform: translate(6px, 8px);
+  transform: translate(12px, 14px);
   will-change: left, top, opacity;
 }
 .home-tip.is-on { opacity: 1; }
