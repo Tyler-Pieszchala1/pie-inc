@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Serve the site and a small cached copy of upcoming and recent launches.
 
-The launch database does not allow a browser page to request it directly,
-so this local server asks for the list and hands the useful parts to the page.
+Browsers can call Launch Library directly (CORS allows it), but this local
+server still proxies and caches the list so refreshes stay light. Hosted
+static builds fall back to the browser fetch in script.js.
 """
 
 import json
@@ -49,7 +50,7 @@ SECURITY_HEADERS = (
      "img-src 'self' data: https:; "
      "style-src 'self' 'unsafe-inline'; "
      "script-src 'self' 'unsafe-inline'; "
-     "connect-src 'self'; "
+     "connect-src 'self' https://ll.thespacedevs.com; "
      "frame-ancestors 'none'; "
      "base-uri 'self'; "
      "form-action 'self'"),

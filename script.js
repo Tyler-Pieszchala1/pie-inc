@@ -1734,37 +1734,248 @@ viewBar.addEventListener("click", (event) => {
 
 applyViewChrome();
 
-async function load(attempt, quiet) {
-  if (!quiet && !launches.length) statusLine.textContent = "Getting the launch list";
-  let response;
+const LL_UPCOMING = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=detailed";
+const LL_PREVIOUS = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode=detailed";
+const LAUNCH_CACHE_KEY = "pie-launch-cache-v1";
+const LAUNCH_CACHE_MS = 10 * 60 * 1000;
+
+function httpsUrl(value) {
+  return typeof value === "string" && value.startsWith("https://") ? value : "";
+}
+
+function asNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function asCoord(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function asFlag(value) {
+  return typeof value === "boolean" ? value : null;
+}
+
+function firstLink(items) {
+  for (const item of items || []) {
+    const url = httpsUrl((item || {}).url);
+    if (url) return url;
+  }
+  return "";
+}
+
+function nameList(items) {
+  const names = [];
+  for (const item of items || []) {
+    let name = "";
+    if (item && typeof item === "object") name = item.name || "";
+    else if (typeof item === "string") name = item;
+    name = String(name).trim();
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+function slimBooster(rocket) {
+  const stages = rocket.launcher_stage || [];
+  if (!stages.length) return null;
+  const stage = stages[0] || {};
+  const launcher = stage.launcher || {};
+  const landing = stage.landing || {};
+  return {
+    serial: launcher.serial_number || "",
+    flights: asNumber(stage.launcher_flight_number),
+    reused: stage.reused != null ? Boolean(stage.reused) : null,
+    turnaround: asNumber(stage.turn_around_time_days),
+    landing: landing.description || "",
+    landingType: (landing.type || {}).name || "",
+    landingPlace: (landing.location || {}).name || "",
+    landingAttempt: asFlag(landing.attempt),
+    landingSuccess: asFlag(landing.success),
+  };
+}
+
+function slimRocket(cfg) {
+  const manufacturer = cfg.manufacturer || {};
+  return {
+    name: cfg.full_name || cfg.name || "",
+    family: cfg.family || "",
+    variant: cfg.variant || "",
+    description: cfg.description || "",
+    length: asNumber(cfg.length),
+    diameter: asNumber(cfg.diameter),
+    mass: asNumber(cfg.launch_mass),
+    leo: asNumber(cfg.leo_capacity),
+    gto: asNumber(cfg.gto_capacity),
+    thrust: asNumber(cfg.to_thrust),
+    reusable: Boolean(cfg.reusable),
+    maiden: cfg.maiden_flight || "",
+    flights: asNumber(cfg.total_launch_count),
+    successes: asNumber(cfg.successful_launches),
+    failures: asNumber(cfg.failed_launches),
+    manufacturer: manufacturer.name || "",
+    info: httpsUrl(cfg.info_url) || httpsUrl(cfg.wiki_url),
+  };
+}
+
+function slimTimeline(items) {
+  const events = [];
+  for (const item of items || []) {
+    if (!item || typeof item !== "object") continue;
+    const kind = item.type || {};
+    const relative = item.relative_time || "";
+    const name = kind.abbrev || "";
+    const detail = item.description || kind.description || "";
+    if (!relative || !(name || detail)) continue;
+    events.push({ at: relative, name, detail });
+  }
+  return events;
+}
+
+function slimLaunch(launch) {
+  const mission = launch.mission || {};
+  const pad = launch.pad || {};
+  const location = pad.location || {};
+  const rocketBlock = launch.rocket || {};
+  const rocket = rocketBlock.configuration || {};
+  const provider = launch.launch_service_provider || {};
+  const status = launch.status || {};
+  const orbit = (mission.orbit || {}).name || "";
+  let missionType = mission.type || "";
+  if (missionType && typeof missionType === "object") missionType = missionType.name || "";
+  return {
+    id: launch.id || "",
+    name: launch.name || "Launch",
+    net: launch.net,
+    precision: (launch.net_precision || {}).abbrev || "",
+    windowStart: launch.window_start || launch.net,
+    windowEnd: launch.window_end || "",
+    status: status.name || "Schedule not set",
+    statusDetail: status.description || "",
+    failReason: launch.failreason || "",
+    holdReason: launch.holdreason || "",
+    live: Boolean(launch.webcast_live),
+    provider: provider.name || "",
+    agencies: nameList(mission.agencies),
+    rocket: rocket.full_name || rocket.name || "",
+    rocketFamily: rocket.family || "",
+    pad: pad.name || "",
+    location: location.name || "",
+    latitude: asCoord(pad.latitude),
+    longitude: asCoord(pad.longitude),
+    mission: mission.name || "",
+    missionType: missionType || "",
+    description: mission.description || "",
+    orbit,
+    image: httpsUrl(launch.image),
+    watch: firstLink(launch.vidURLs),
+    info: firstLink(launch.infoURLs),
+    rocketInfo: slimRocket(rocket),
+    booster: slimBooster(rocketBlock),
+    timeline: slimTimeline(launch.timeline),
+  };
+}
+
+function readLaunchCache() {
   try {
-    response = await fetch("/api/launches");
+    const raw = sessionStorage.getItem(LAUNCH_CACHE_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (!saved || !Array.isArray(saved.launches) || !saved.at) return null;
+    if (Date.now() - saved.at > LAUNCH_CACHE_MS) return null;
+    return { launches: saved.launches, pastError: Boolean(saved.pastError), stale: true };
   } catch (problem) {
-    if (quiet && launches.length) return;
-    fail("The launch list did not load. Keep this page open from the local site, then refresh.");
-    return;
+    return null;
   }
+}
 
+function writeLaunchCache(payload) {
+  try {
+    sessionStorage.setItem(
+      LAUNCH_CACHE_KEY,
+      JSON.stringify({
+        at: Date.now(),
+        launches: payload.launches || [],
+        pastError: Boolean(payload.pastError),
+      })
+    );
+  } catch (problem) {
+    // Storage may be blocked; the live fetch still works for this visit.
+  }
+}
+
+async function fetchLaunchLibraryJson(url) {
+  const response = await fetch(url);
+  if (response.status === 429) {
+    const header = response.headers.get("Retry-After");
+    const retryAfter = Number(header);
+    const error = new Error("rate limited");
+    error.retryAfter = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 90;
+    error.code = 429;
+    throw error;
+  }
   if (!response.ok) {
-    let retryAfter = 45;
-    try {
-      const problem = await response.json();
-      if (problem.retryAfter) retryAfter = Number(problem.retryAfter);
-    } catch (problem) {
-      retryAfter = 45;
-    }
-    if (quiet && launches.length) return;
-    if ((attempt || 0) < 2) {
-      const pause = Math.max(5, Math.min(retryAfter || 45, 180));
-      fail("Launch Library asked for a short wait. This page will try again on its own.");
-      window.setTimeout(() => load((attempt || 0) + 1), pause * 1000);
-      return;
-    }
-    fail("The launch list is unavailable right now. Refresh in a minute.");
-    return;
+    const error = new Error("launch list failed");
+    error.code = response.status;
+    throw error;
+  }
+  return response.json();
+}
+
+async function loadLaunchesDirect() {
+  const cached = readLaunchCache();
+  if (cached) return cached;
+
+  let upcoming;
+  let past = null;
+  let pastError = false;
+  try {
+    upcoming = await fetchLaunchLibraryJson(LL_UPCOMING);
+  } catch (problem) {
+    throw problem;
+  }
+  try {
+    past = await fetchLaunchLibraryJson(LL_PREVIOUS);
+  } catch (problem) {
+    pastError = true;
   }
 
-  const data = await response.json();
+  const seen = new Set();
+  const list = [];
+  for (const [group, payload] of [
+    ["upcoming", upcoming],
+    ["past", past],
+  ]) {
+    for (const launch of (payload && payload.results) || []) {
+      const key = launch.id || `${launch.name}-${launch.net}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const item = slimLaunch(launch);
+      item.group = group;
+      list.push(item);
+    }
+  }
+  const data = { launches: list, pastError, stale: false };
+  writeLaunchCache(data);
+  return data;
+}
+
+async function loadLaunchesProxy() {
+  const response = await fetch("/api/launches");
+  if (response.ok) return { ok: true, data: await response.json() };
+
+  let retryAfter = 45;
+  let body = null;
+  try {
+    body = await response.json();
+    if (body && body.retryAfter) retryAfter = Number(body.retryAfter);
+  } catch (problem) {
+    retryAfter = 45;
+  }
+  return { ok: false, status: response.status, retryAfter, body };
+}
+
+function applyLaunchData(data, quiet) {
   pastError = Boolean(data.pastError);
   savedList = Boolean(data.stale);
   launches = (data.launches || []).filter((launch) => {
@@ -1787,6 +1998,59 @@ async function load(attempt, quiet) {
   buildSettings();
   render();
   if (savedList && !quiet) scheduleRefresh(0);
+}
+
+function scheduleRetry(attempt, retryAfter, message) {
+  const pause = Math.max(5, Math.min(retryAfter || 45, 180));
+  fail(message);
+  window.setTimeout(() => load((attempt || 0) + 1), pause * 1000);
+}
+
+async function load(attempt, quiet) {
+  if (!quiet && !launches.length) statusLine.textContent = "Getting the launch list";
+
+  let proxy;
+  try {
+    proxy = await loadLaunchesProxy();
+  } catch (problem) {
+    proxy = null;
+  }
+
+  if (proxy && proxy.ok) {
+    applyLaunchData(proxy.data, quiet);
+    return;
+  }
+
+  if (proxy && proxy.status === 503) {
+    if (quiet && launches.length) return;
+    if ((attempt || 0) < 2) {
+      scheduleRetry(
+        attempt,
+        proxy.retryAfter,
+        "Launch Library asked for a short wait. This page will try again on its own."
+      );
+      return;
+    }
+    fail("The launch list is unavailable right now. Refresh in a minute.");
+    return;
+  }
+
+  // Hosted static builds have no Python /api/launches — fetch Launch Library in the browser.
+  try {
+    const data = await loadLaunchesDirect();
+    applyLaunchData(data, quiet);
+  } catch (problem) {
+    if (quiet && launches.length) return;
+    if (problem && problem.code === 429 && (attempt || 0) < 2) {
+      scheduleRetry(
+        attempt,
+        problem.retryAfter || 90,
+        "Launch Library asked for a short wait. This page will try again on its own."
+      );
+      return;
+    }
+    fail("The launch list is unavailable right now. Refresh in a minute.");
+  }
 }
 
 function scheduleRefresh(attempt) {
