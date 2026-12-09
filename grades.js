@@ -1164,9 +1164,11 @@
       rowEl.className = "grades-whatif-row";
       const label = document.createElement("div");
       label.className = "grades-whatif-label";
-      label.innerHTML = `<strong>${row.name}</strong><span>${row.category} · ${formatGrade(
-        row.courseWeight
-      )}</span>`;
+      const title = document.createElement("strong");
+      title.textContent = row.name;
+      const meta = document.createElement("span");
+      meta.textContent = `${row.category} · ${formatGrade(row.courseWeight)}`;
+      label.append(title, meta);
 
       const fields = document.createElement("div");
       fields.className =
