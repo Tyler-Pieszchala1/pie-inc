@@ -245,46 +245,82 @@
 
   <main id="grades">
     <section class="grades-intro">
-      <p class="eyebrow">Grade helper</p>
-      <h1>What do you need?</h1>
-      <p class="grades-lead">Enter each score and how much it counts. See where you stand, then what the final has to be.</p>
+      <div class="grades-intro-top">
+        <div>
+          <p class="eyebrow">Grade helper</p>
+          <h1>What do you need?</h1>
+        </div>
+        <div class="grades-courses" aria-label="Courses">
+          <div class="grades-course-bar">
+            <label class="grades-course-pick">
+              <span>Course</span>
+              <select id="grades-course-select"></select>
+            </label>
+            <label class="grades-course-pick grades-course-rename">
+              <span>Rename</span>
+              <input id="grades-course-name" type="text" maxlength="80" autocomplete="off" placeholder="Name this course" spellcheck="false">
+            </label>
+            <div class="grades-course-pick">
+              <span>Score by</span>
+              <div class="grades-mode" id="grades-score-mode" role="tablist" aria-label="Score by percentage or points">
+                <button class="segment" type="button" role="tab" data-score-mode="percent" aria-pressed="true" aria-selected="true">Percent</button>
+                <button class="segment" type="button" role="tab" data-score-mode="points" aria-pressed="false" aria-selected="false">Points</button>
+              </div>
+            </div>
+          </div>
+          <div class="grades-course-actions">
+            <button class="details" id="grades-course-add" type="button">Add course</button>
+            <button class="grade-remove" id="grades-course-remove" type="button">Remove</button>
+          </div>
+        </div>
+      </div>
+      <p class="grades-lead">Set up categories, enter scores, drop the lowest, and see what you still need on the work left.</p>
     </section>
 
     <div class="grades-layout">
-      <section class="grades-board" aria-labelledby="scores-heading">
-        <div class="grades-board-head">
-          <h2 id="scores-heading">Scores so far</h2>
-          <button class="details" id="grades-add" type="button">Add score</button>
-        </div>
-        <div class="grades-cols" aria-hidden="true">
-          <span>Name</span>
-          <span>Score %</span>
-          <span>Weight %</span>
-          <span></span>
-        </div>
-        <div id="grades-rows" class="grades-rows"></div>
-      </section>
+      <div class="grades-main">
+        <section class="grades-setup" aria-labelledby="setup-heading">
+          <div class="grades-board-head">
+            <h2 id="setup-heading">Course setup</h2>
+            <button class="details" id="grades-cat-add" type="button">Add category</button>
+          </div>
+          <p class="grades-hint">Pick categories, name them (especially Custom), set how many items each has, and what % of the course they are.</p>
+          <div id="grades-setup" class="grades-setup-list"></div>
+          <p class="grades-note" id="grades-weight-note"></p>
+        </section>
+
+        <section class="grades-board" aria-labelledby="scores-heading">
+          <div class="grades-board-head">
+            <h2 id="scores-heading">Scores</h2>
+          </div>
+          <p class="grades-hint" id="grades-scores-hint">Items share their category evenly unless you set a weight. Drop lowest skips weak scores. Exempt leaves work out entirely — not a 0% and not a 100%.</p>
+          <div id="grades-categories" class="grades-categories"></div>
+        </section>
+      </div>
 
       <section class="grades-result" aria-live="polite">
         <div class="grades-now">
           <p class="eyebrow">Current grade</p>
           <p class="grades-figure" id="grades-current">—</p>
-          <p class="grades-note" id="grades-current-note">Add a score and a weight to begin.</p>
+          <p class="grades-note" id="grades-current-note">Set up a category and enter a score to begin.</p>
         </div>
         <div class="grades-final">
-          <h2>On the final</h2>
-          <div class="grades-final-fields">
-            <label>
-              <span>Final weight %</span>
-              <input id="grades-final-weight" type="number" inputmode="decimal" min="0" max="100" step="0.01" value="20">
-            </label>
-            <label>
-              <span>Goal overall %</span>
+          <h2>What do I need?</h2>
+          <div class="grades-final-fields" id="grades-course-fields">
+            <label id="grades-goal-wrap">
+              <span>Course grade I want %</span>
               <input id="grades-goal" type="number" inputmode="decimal" min="0" max="100" step="0.01" value="90">
             </label>
           </div>
+          <div id="grades-whatif" class="grades-whatif" hidden>
+            <p class="grades-hint" id="grades-whatif-hint">Set the course grade you want, then try scores on open assignments. Leave blank what you want solved for.</p>
+            <div id="grades-whatif-list" class="grades-whatif-list"></div>
+          </div>
+          <p class="eyebrow" id="grades-needed-eyebrow">You need</p>
           <p class="grades-figure grades-needed" id="grades-needed">—</p>
-          <p class="grades-note" id="grades-needed-note">Enter scores to see what you need on the final.</p>
+          <p class="grades-note" id="grades-needed-note">Set a course goal and try scores on open work.</p>
+          <p class="grades-note" id="grades-needed-check" hidden></p>
+          <ul class="grades-remaining" id="grades-remaining" hidden></ul>
         </div>
       </section>
     </div>
