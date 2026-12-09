@@ -31,7 +31,6 @@
   const whatIfHint = document.querySelector("#grades-whatif-hint");
   const neededCheck = document.querySelector("#grades-needed-check");
   const neededEyebrow = document.querySelector("#grades-needed-eyebrow");
-  const goalDirectionBar = document.querySelector("#grades-goal-direction");
   const scoreModeBar = document.querySelector("#grades-score-mode");
   const scoresHint = document.querySelector("#grades-scores-hint");
 
@@ -120,10 +119,7 @@
       id: partial?.id || uid(),
       name: partial?.name != null ? String(partial.name) : "New course",
       goal: String(partial?.goal ?? "90"),
-      goalDirection: partial?.goalDirection === "item" ? "item" : "course",
       scoreMode: partial?.scoreMode === "points" ? "points" : "percent",
-      solveFor: partial?.solveFor != null ? String(partial.solveFor) : "auto",
-      assumeOther: partial?.assumeOther == null ? "" : String(partial.assumeOther),
       whatIfs: partial?.whatIfs && typeof partial.whatIfs === "object" ? partial.whatIfs : {},
       categories: Array.isArray(partial?.categories)
         ? partial.categories.map(makeCategory)
@@ -441,74 +437,50 @@
   }
 
   function goalPlan(result) {
-    const { course, earned, remainWeight, totalWeight, remaining, goal } = result;
+    const { earned, remainWeight, totalWeight, remaining, goal, doneWeight } = result;
     if (remainWeight <= 0 || totalWeight <= 0 || !remaining.length) {
       return {
         figure: null,
-        direction: course.goalDirection,
         target: null,
-        otherWeight: 0,
-        assume: null,
+        mode: "empty",
         projected: null,
+        preview: null,
         blanks: [],
         filled: 0,
       };
     }
 
-    const direction = course.goalDirection === "item" ? "item" : "course";
-    const { filledRows, blanks, trialEarned, trialWeight, filled } = splitWhatIfs(remaining, course);
+    const { filledRows, blanks, trialEarned, trialWeight, filled } = splitWhatIfs(remaining, result.course);
     const blankWeight = blanks.reduce((sum, row) => sum + row.courseWeight, 0);
+    const previewDenom = doneWeight + trialWeight;
+    const preview = filled > 0 && previewDenom > 0 ? (earned + trialEarned) / previewDenom : null;
 
-    if (direction === "item") {
-      const projectedDenom = result.doneWeight + trialWeight;
-      const projected = projectedDenom > 0 ? (earned + trialEarned) / projectedDenom : null;
+    if (!blanks.length) {
       return {
-        figure: projected,
-        direction,
+        figure: preview,
         target: null,
-        mode: "whatif",
+        mode: "check",
         others: filledRows,
-        otherWeight: trialWeight,
-        assume: null,
-        projected,
+        projected: preview,
+        preview,
         filled,
         blanks,
-        trialWeight,
+        blankWeight: 0,
+        goal,
       };
     }
 
     if (goal == null) {
       return {
-        figure: null,
-        direction,
+        figure: preview,
         target: blanks[0] || null,
-        mode: blanks.length <= 1 ? "item" : "all",
+        mode: filled ? "preview" : "empty",
         others: filledRows,
-        otherWeight: trialWeight,
-        assume: null,
-        projected: null,
+        projected: preview,
+        preview,
         filled,
         blanks,
         blankWeight,
-      };
-    }
-
-    if (!blanks.length) {
-      const projectedDenom = result.doneWeight + trialWeight;
-      const projected = projectedDenom > 0 ? (earned + trialEarned) / projectedDenom : null;
-      return {
-        figure: projected,
-        direction,
-        target: null,
-        mode: "check",
-        others: filledRows,
-        otherWeight: trialWeight,
-        assume: null,
-        projected,
-        filled,
-        blanks,
-        blankWeight: 0,
-        goal,
       };
     }
 
@@ -524,13 +496,11 @@
           };
     return {
       figure: needed,
-      direction,
       target,
       mode: blanks.length === 1 ? "item" : "all",
       others: filledRows,
-      otherWeight: trialWeight,
-      assume: null,
       projected,
+      preview,
       filled,
       blanks,
       blankWeight,
@@ -592,13 +562,7 @@
       button.setAttribute("aria-pressed", on ? "true" : "false");
       button.setAttribute("aria-selected", on ? "true" : "false");
     });
-    goalDirectionBar.querySelectorAll("[data-goal-direction]").forEach((button) => {
-      const on = button.dataset.goalDirection === course.goalDirection;
-      button.setAttribute("aria-pressed", on ? "true" : "false");
-      button.setAttribute("aria-selected", on ? "true" : "false");
-    });
     document.documentElement.dataset.gradeScoreMode = course.scoreMode;
-    document.documentElement.dataset.gradeGoalDirection = course.goalDirection;
     if (scoresHint) {
       scoresHint.textContent =
         course.scoreMode === "points"
@@ -1006,8 +970,7 @@
       currentNote.textContent = `Average on the ${formatGrade(doneWeight)} counted so far.${locked}${dropText}${exemptText}`;
     }
 
-    const direction = result.course.goalDirection === "item" ? "item" : "course";
-    courseFields.hidden = direction !== "course";
+    courseFields.hidden = false;
     whatIfPanel.hidden = remainWeight <= 0;
     neededEl.classList.remove("is-go", "is-hold");
     remainingEl.replaceChildren();
@@ -1031,108 +994,89 @@
       return;
     }
 
+    const { figure, target, mode, projected, preview, blanks, filled } = plan;
     const needPlaceholder =
-      direction === "course" && plan.mode !== "check" && plan.figure != null
-        ? formatGrade(plan.figure)
-        : null;
+      (mode === "item" || mode === "all") && figure != null ? formatGrade(figure) : null;
     renderWhatIfList(remaining, result.course, {
-      direction,
       needPlaceholder,
-      blanks: plan.blanks || [],
+      blanks: blanks || [],
     });
     if (whatIfHint) {
-      if (direction === "course") {
-        whatIfHint.textContent =
-          remaining.length === 1
-            ? "One item left open — leave it blank to see what you need, or type a score to check."
-            : "Type scores you expect on some open work. Leave blank the item(s) you want solved for.";
-      } else {
-        whatIfHint.textContent =
-          remaining.length === 1
-            ? "One item left open — try a score below."
-            : "Open work with no grade yet — type what-if scores here. The course grade updates as you go.";
-      }
+      whatIfHint.textContent =
+        remaining.length === 1
+          ? "One assignment left open — leave it blank to see what you need, or type a score to check the course grade."
+          : "Try scores on open assignments. Leave blank the ones you want solved for against your course goal.";
     }
 
-    const { figure, target, mode, projected, blanks, filled } = plan;
+    if (mode === "empty") {
+      neededEyebrow.textContent = "You need";
+      neededEl.textContent = "—";
+      neededNote.textContent =
+        goal == null
+          ? "Enter the course grade you want, or try scores on open assignments."
+          : "Open assignments are listed below.";
+      return;
+    }
 
-    if (direction === "course") {
-      if (goal == null) {
-        neededEyebrow.textContent = "You need";
-        neededEl.textContent = "—";
-        neededNote.textContent = "Enter the course grade you want.";
-        return;
-      }
+    if (mode === "preview") {
+      neededEyebrow.textContent = "Your course grade would be";
+      neededEl.textContent = formatGrade(figure);
+      neededNote.textContent = `Using ${filled} assignment score${filled === 1 ? "" : "s"}; ${
+        blanks.length
+      } still blank. Set a course goal to see what those blanks need.`;
+      return;
+    }
 
-      if (mode === "check") {
-        neededEyebrow.textContent = "Your course grade would be";
-        neededEl.textContent = figure == null ? "—" : formatGrade(figure);
-        if (figure != null && figure + 0.05 >= goal) neededEl.classList.add("is-go");
-        else if (figure != null) neededEl.classList.add("is-hold");
-        neededNote.textContent = `Using your scores on all ${filled} open item${filled === 1 ? "" : "s"}.`;
-        neededCheck.hidden = false;
+    if (mode === "check") {
+      neededEyebrow.textContent = "Your course grade would be";
+      neededEl.textContent = figure == null ? "—" : formatGrade(figure);
+      if (goal != null && figure != null && figure + 0.05 >= goal) neededEl.classList.add("is-go");
+      else if (goal != null && figure != null) neededEl.classList.add("is-hold");
+      neededNote.textContent = `Using your scores on all ${filled} open assignment${filled === 1 ? "" : "s"}.`;
+      neededCheck.hidden = goal == null;
+      if (goal != null) {
         neededCheck.textContent =
           figure != null && figure + 0.05 >= goal
             ? `That meets your ${formatGrade(goal)} course goal.`
             : `That is short of your ${formatGrade(goal)} course goal.`;
-        return;
       }
-
-      neededEyebrow.textContent = `You need on ${target.name}`;
-      neededEl.textContent = formatGrade(figure);
-      if (figure <= 0) {
-        neededEl.classList.add("is-go");
-        neededNote.textContent =
-          mode === "all"
-            ? `You already clear a ${formatGrade(goal)} course grade even if that open work is 0.`
-            : `You already clear a ${formatGrade(goal)} course grade even with a 0 on ${target.name}.`;
-      } else if (figure > 100) {
-        neededEl.classList.add("is-hold");
-        neededNote.textContent =
-          mode === "all"
-            ? `You would need above 100% on ${target.name} to finish at ${formatGrade(goal)}.`
-            : `You would need above 100% on ${target.name} to finish the course at ${formatGrade(goal)}.`;
-      } else {
-        neededEl.classList.add("is-go");
-        neededNote.textContent =
-          mode === "all"
-            ? `Average this on the blank open item${blanks.length === 1 ? "" : "s"} to finish at ${formatGrade(goal)}.`
-            : `Get this on ${target.name} to finish the course at ${formatGrade(goal)}.`;
-      }
-      neededCheck.hidden = false;
-      neededCheck.textContent =
-        filled > 0
-          ? `With your entered scores on ${filled} other open item${filled === 1 ? "" : "s"}, the course lands at ${formatGrade(projected)}.`
-          : `If you get ${formatGrade(figure)} on that, the course lands at ${formatGrade(projected)}.`;
       return;
     }
 
-    neededEyebrow.textContent = "Your course grade would be";
-    if (figure == null || filled === 0) {
-      neededEl.textContent = "—";
-      neededNote.textContent = "Type what-if scores on the open items below.";
-      return;
-    }
+    neededEyebrow.textContent = `You need on ${target.name}`;
     neededEl.textContent = formatGrade(figure);
-    if (goal != null && figure + 0.05 >= goal) neededEl.classList.add("is-go");
-    else if (goal != null) neededEl.classList.add("is-hold");
-    neededNote.textContent =
-      blanks.length === 0
-        ? `Using your what-if scores on all ${filled} open item${filled === 1 ? "" : "s"}.`
-        : `Using ${filled} what-if score${filled === 1 ? "" : "s"}; ${blanks.length} open item${
-            blanks.length === 1 ? " is" : "s are"
-          } still blank.`;
-    neededCheck.hidden = goal == null;
-    if (goal != null) {
-      neededCheck.textContent =
-        figure + 0.05 >= goal
-          ? `That meets your ${formatGrade(goal)} course goal.`
-          : `That is short of your ${formatGrade(goal)} course goal.`;
+    if (figure <= 0) {
+      neededEl.classList.add("is-go");
+      neededNote.textContent =
+        mode === "all"
+          ? `You already clear a ${formatGrade(goal)} course grade even if that open work is 0.`
+          : `You already clear a ${formatGrade(goal)} course grade even with a 0 on ${target.name}.`;
+    } else if (figure > 100) {
+      neededEl.classList.add("is-hold");
+      neededNote.textContent = `You would need above 100% on ${target.name} to finish at ${formatGrade(goal)}.`;
+    } else {
+      neededEl.classList.add("is-go");
+      neededNote.textContent =
+        mode === "all"
+          ? `Average this on the blank open assignment${blanks.length === 1 ? "" : "s"} to finish at ${formatGrade(goal)}.`
+          : `Get this on ${target.name} to finish the course at ${formatGrade(goal)}.`;
+    }
+    neededCheck.hidden = false;
+    if (filled > 0 && preview != null) {
+      neededCheck.textContent = `With your entered assignment scores (${formatGrade(
+        preview
+      )} so far on counted work) and ${formatGrade(figure)} on the blank${
+        blanks.length === 1 ? "" : "s"
+      }, the course lands at ${formatGrade(projected)}.`;
+    } else {
+      neededCheck.textContent = `If you get ${formatGrade(figure)} on that, the course lands at ${formatGrade(
+        projected
+      )}.`;
     }
   }
 
   function renderWhatIfList(remaining, course, options = {}) {
-    const { direction = "item", needPlaceholder = null, blanks = [] } = options;
+    const { needPlaceholder = null, blanks = [] } = options;
     const blankIds = new Set(blanks.map((row) => row.id));
     const active = document.activeElement;
     const focusId = active?.getAttribute?.("data-what-if-id") || null;
@@ -1150,14 +1094,14 @@
       const isBlank = blankIds.has(row.id);
       const rowEl = document.createElement("div");
       rowEl.className = "grades-whatif-row";
-      if (direction === "course" && isBlank) rowEl.classList.add("is-solve");
+      if (isBlank && needPlaceholder) rowEl.classList.add("is-solve");
       const label = document.createElement("div");
       label.className = "grades-whatif-label";
       const title = document.createElement("strong");
       title.textContent = row.name;
       const meta = document.createElement("span");
       meta.textContent =
-        direction === "course" && isBlank
+        isBlank && needPlaceholder
           ? `${row.category} · ${formatGrade(row.courseWeight)} · solve`
           : `${row.category} · ${formatGrade(row.courseWeight)}`;
       label.append(title, meta);
@@ -1284,15 +1228,6 @@
     const course = activeCourse();
     convertCourseMode(course, nextMode);
     paint();
-  });
-
-  goalDirectionBar.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-goal-direction]");
-    if (!button) return;
-    activeCourse().goalDirection = button.dataset.goalDirection === "item" ? "item" : "course";
-    save();
-    compute();
-    renderCourses();
   });
 
   goalEl.addEventListener("input", () => {
