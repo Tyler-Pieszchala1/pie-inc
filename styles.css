@@ -34,7 +34,6 @@ html[data-room="home"] #status-line, html[data-room="grades"] #status-line { vis
 .pie-base { fill: var(--gold); }
 .pie-ready { fill: var(--hold); }
 .pie-cuts { stroke: var(--bg); stroke-width: 3.5; stroke-linecap: butt; pointer-events: none; }
-.pie-ready-seam { fill: var(--gold); pointer-events: none; }
 .pie-edge { fill: none; stroke: var(--crust-edge); stroke-width: 8; }
 g.pie-edge { pointer-events: none; }
 .slice-mark { pointer-events: none; }
