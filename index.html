@@ -260,6 +260,13 @@
               <span>Rename</span>
               <input id="grades-course-name" type="text" maxlength="80" autocomplete="off" placeholder="Name this course" spellcheck="false">
             </label>
+            <div class="grades-course-pick">
+              <span>Score by</span>
+              <div class="grades-mode" id="grades-score-mode" role="tablist" aria-label="Score by percentage or points">
+                <button class="segment" type="button" role="tab" data-score-mode="percent" aria-pressed="true" aria-selected="true">Percent</button>
+                <button class="segment" type="button" role="tab" data-score-mode="points" aria-pressed="false" aria-selected="false">Points</button>
+              </div>
+            </div>
           </div>
           <div class="grades-course-actions">
             <button class="details" id="grades-course-add" type="button">Add course</button>
@@ -286,7 +293,7 @@
           <div class="grades-board-head">
             <h2 id="scores-heading">Scores</h2>
           </div>
-          <p class="grades-hint">Items share their category evenly unless you set a weight. Drop lowest skips weak scores. Exempt leaves work out entirely — not a 0% and not a 100%.</p>
+          <p class="grades-hint" id="grades-scores-hint">Items share their category evenly unless you set a weight. Drop lowest skips weak scores. Exempt leaves work out entirely — not a 0% and not a 100%.</p>
           <div id="grades-categories" class="grades-categories"></div>
         </section>
       </div>

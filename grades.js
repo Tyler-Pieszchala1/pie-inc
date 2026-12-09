@@ -25,6 +25,8 @@
   const neededNote = document.querySelector("#grades-needed-note");
   const remainingEl = document.querySelector("#grades-remaining");
   const goalEl = document.querySelector("#grades-goal");
+  const scoreModeBar = document.querySelector("#grades-score-mode");
+  const scoresHint = document.querySelector("#grades-scores-hint");
 
   function uid() {
     return `g-${Math.random().toString(36).slice(2, 9)}`;
@@ -70,6 +72,8 @@
               id: prev.id || uid(),
               name: String(prev.name || defaultItemName(type, i)),
               score: prev.score == null ? "" : String(prev.score),
+              earned: prev.earned == null ? "" : String(prev.earned),
+              possible: prev.possible == null ? "" : String(prev.possible),
               weightOverride:
                 prev.weightOverride == null || prev.weightOverride === ""
                   ? ""
@@ -80,6 +84,8 @@
               id: uid(),
               name: defaultItemName(type, i),
               score: "",
+              earned: "",
+              possible: "",
               weightOverride: "",
               exempt: false,
             }
@@ -107,6 +113,7 @@
       id: partial?.id || uid(),
       name: partial?.name != null ? String(partial.name) : "New course",
       goal: String(partial?.goal ?? "90"),
+      scoreMode: partial?.scoreMode === "points" ? "points" : "percent",
       categories: Array.isArray(partial?.categories)
         ? partial.categories.map(makeCategory)
         : [
@@ -118,13 +125,45 @@
               count: 3,
               dropLowest: "0",
               items: [
-                { id: uid(), name: "Exam 1", score: "", weightOverride: "15" },
-                { id: uid(), name: "Exam 2", score: "", weightOverride: "20" },
-                { id: uid(), name: "Final", score: "", weightOverride: "30" },
+                { id: uid(), name: "Exam 1", score: "", earned: "", possible: "", weightOverride: "15" },
+                { id: uid(), name: "Exam 2", score: "", earned: "", possible: "", weightOverride: "20" },
+                { id: uid(), name: "Final", score: "", earned: "", possible: "", weightOverride: "30" },
               ],
             }),
           ],
     };
+  }
+
+  function itemPercent(item, mode) {
+    if (mode === "points") {
+      const earned = num(item.earned);
+      const possible = num(item.possible);
+      if (earned == null || possible == null || possible <= 0) return null;
+      return (earned / possible) * 100;
+    }
+    return num(item.score);
+  }
+
+  function convertCourseMode(course, nextMode) {
+    if (course.scoreMode === nextMode) return;
+    course.categories.forEach((category) => {
+      category.items.forEach((item) => {
+        if (nextMode === "points") {
+          const score = num(item.score);
+          if (score != null) {
+            item.earned = String(score);
+            item.possible = item.possible || "100";
+          } else if (!item.earned && !item.possible) {
+            item.earned = "";
+            item.possible = "";
+          }
+        } else {
+          const percent = itemPercent(item, "points");
+          item.score = percent == null ? "" : String(Math.round(percent * 100) / 100);
+        }
+      });
+    });
+    course.scoreMode = nextMode;
   }
 
   function blankState() {
@@ -291,7 +330,7 @@
         categoryWeightSum += Math.max(0, num(category.weight) || 0);
       }
       const scored = activeWeighted
-        .map((entry) => ({ ...entry, score: num(entry.item.score) }))
+        .map((entry) => ({ ...entry, score: itemPercent(entry.item, course.scoreMode) }))
         .filter((entry) => entry.score != null);
       const dropN = Math.max(0, Math.min(scored.length, Math.round(num(category.dropLowest) || 0)));
       const sorted = scored.slice().sort((a, b) => a.score - b.score);
@@ -305,7 +344,7 @@
           });
           return;
         }
-        const score = num(entry.item.score);
+        const score = itemPercent(entry.item, course.scoreMode);
         if (droppedIds.has(entry.item.id)) {
           dropped.push({
             category: category.name,
@@ -413,6 +452,18 @@
       goalEl.value = course.goal;
     }
     courseRemove.disabled = state.courses.length <= 1;
+    scoreModeBar.querySelectorAll("[data-score-mode]").forEach((button) => {
+      const on = button.dataset.scoreMode === course.scoreMode;
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+      button.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.documentElement.dataset.gradeScoreMode = course.scoreMode;
+    if (scoresHint) {
+      scoresHint.textContent =
+        course.scoreMode === "points"
+          ? "Enter points earned and points possible. Category weights still use % of the course. Drop lowest and Exempt work the same way."
+          : "Items share their category evenly unless you set a weight. Drop lowest skips weak scores. Exempt leaves work out entirely — not a 0% and not a 100%.";
+    }
   }
 
   function renderSetup() {
@@ -519,11 +570,12 @@
 
   function droppedItemIds() {
     const dropMap = new Set();
+    const mode = activeCourse().scoreMode;
     activeCourse().categories.forEach((category) => {
       const weighted = itemCourseWeights(category);
       const scored = weighted
         .filter((entry) => !entry.exempt)
-        .map((entry) => ({ ...entry, score: num(entry.item.score) }))
+        .map((entry) => ({ ...entry, score: itemPercent(entry.item, mode) }))
         .filter((entry) => entry.score != null);
       const dropN = Math.max(0, Math.min(scored.length, Math.round(num(category.dropLowest) || 0)));
       scored
@@ -546,11 +598,16 @@
       const category = activeCourse().categories.find((cat) => cat.id === row.dataset.catId);
       const item = category?.items.find((entry) => entry.id === id);
       const exempt = Boolean(item?.exempt);
-      const score = num(scoreInput?.value);
+      const mode = activeCourse().scoreMode;
+      const score = item ? itemPercent(item, mode) : null;
       const dropped = !exempt && dropMap.has(id);
       row.classList.toggle("is-dropped", dropped);
       row.classList.toggle("is-exempt", exempt);
-      if (scoreInput) scoreInput.disabled = exempt;
+      row.querySelectorAll('input[data-field="score"], input[data-field="earned"], input[data-field="possible"]').forEach(
+        (input) => {
+          input.disabled = exempt;
+        }
+      );
       if (weightInput) weightInput.disabled = exempt;
       if (exemptBtn) {
         exemptBtn.setAttribute("aria-pressed", exempt ? "true" : "false");
@@ -603,8 +660,11 @@
       const cols = document.createElement("div");
       cols.className = "grades-item-cols";
       cols.setAttribute("aria-hidden", "true");
-      cols.innerHTML =
-        "<span>Item</span><span>Score %</span><span>Weight % (course)</span><span></span><span></span>";
+      const pointsMode = course.scoreMode === "points";
+      cols.classList.toggle("is-points", pointsMode);
+      cols.innerHTML = pointsMode
+        ? "<span>Item</span><span>Earned</span><span>Possible</span><span>Weight % (course)</span><span></span><span></span>"
+        : "<span>Item</span><span>Score %</span><span>Weight % (course)</span><span></span><span></span>";
 
       const list = document.createElement("div");
       list.className = "grades-items";
@@ -614,6 +674,7 @@
         const item = entry.item;
         const row = document.createElement("div");
         row.className = "grade-item-row";
+        row.classList.toggle("is-points", pointsMode);
         row.dataset.itemId = item.id;
         row.dataset.catId = category.id;
         if (item.exempt) row.classList.add("is-exempt");
@@ -630,21 +691,54 @@
           compute();
         });
 
-        const score = numberInput(item.score, {
-          min: "0",
-          max: "100",
-          step: "0.01",
-          placeholder: item.exempt ? "Exempt" : "Open",
-          "aria-label": `${category.name} item ${index + 1} score`,
-          "data-field": "score",
-        });
-        score.disabled = item.exempt;
-        score.addEventListener("input", () => {
-          item.score = score.value;
-          save();
-          compute();
-          refreshItemMarks();
-        });
+        const scoreFields = document.createElement("div");
+        scoreFields.className = pointsMode ? "grade-points-fields" : "grade-score-field";
+
+        if (pointsMode) {
+          const earned = numberInput(item.earned, {
+            min: "0",
+            step: "0.01",
+            placeholder: item.exempt ? "Exempt" : "Earned",
+            "aria-label": `${category.name} item ${index + 1} points earned`,
+            "data-field": "earned",
+          });
+          const possible = numberInput(item.possible, {
+            min: "0",
+            step: "0.01",
+            placeholder: item.exempt ? "—" : "Possible",
+            "aria-label": `${category.name} item ${index + 1} points possible`,
+            "data-field": "possible",
+          });
+          earned.disabled = item.exempt;
+          possible.disabled = item.exempt;
+          const syncPoints = () => {
+            item.earned = earned.value;
+            item.possible = possible.value;
+            save();
+            compute();
+            refreshItemMarks();
+          };
+          earned.addEventListener("input", syncPoints);
+          possible.addEventListener("input", syncPoints);
+          scoreFields.append(earned, possible);
+        } else {
+          const score = numberInput(item.score, {
+            min: "0",
+            max: "100",
+            step: "0.01",
+            placeholder: item.exempt ? "Exempt" : "Open",
+            "aria-label": `${category.name} item ${index + 1} score`,
+            "data-field": "score",
+          });
+          score.disabled = item.exempt;
+          score.addEventListener("input", () => {
+            item.score = score.value;
+            save();
+            compute();
+            refreshItemMarks();
+          });
+          scoreFields.append(score);
+        }
 
         const weight = numberInput(item.weightOverride, {
           min: "0",
@@ -693,10 +787,10 @@
         tag.className = "grade-item-tag";
         if (item.exempt) tag.textContent = "Exempt";
         else if (dropMap.has(item.id)) tag.textContent = "Dropped";
-        else if (num(item.score) == null) tag.textContent = "Open";
+        else if (itemPercent(item, course.scoreMode) == null) tag.textContent = "Open";
         else tag.textContent = "In";
 
-        row.append(name, score, weight, exemptBtn, tag);
+        row.append(name, scoreFields, weight, exemptBtn, tag);
         list.append(row);
       });
 
@@ -843,6 +937,15 @@
     const option = courseSelect.selectedOptions[0];
     if (option) option.textContent = course.name.trim() || "Untitled course";
     save();
+  });
+
+  scoreModeBar.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-score-mode]");
+    if (!button) return;
+    const nextMode = button.dataset.scoreMode === "points" ? "points" : "percent";
+    const course = activeCourse();
+    convertCourseMode(course, nextMode);
+    paint();
   });
 
   goalEl.addEventListener("input", () => {
