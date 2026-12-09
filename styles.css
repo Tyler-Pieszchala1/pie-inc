@@ -252,6 +252,9 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .grades-note { margin: 0.4rem 0 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.88rem; }
 .grades-final-fields { display: grid; grid-template-columns: 1fr; gap: 0.6rem; margin: 0.7rem 0 0.2rem; }
 .grades-final-fields label { display: grid; gap: 0.3rem; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.grades-final-fields select { width: 100%; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.55rem 0.7rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; }
+.grades-final-fields select:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
+#grades-needed-check { color: var(--ink); }
 .grades-remaining { list-style: none; margin: 0.7rem 0 0; padding: 0; border-top: 1px solid var(--line); }
 .grades-remaining li { padding: 0.45rem 0; border-bottom: 1px solid var(--line); color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.86rem; }
 @media (max-width: 980px) {

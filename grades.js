@@ -25,6 +25,10 @@
   const neededNote = document.querySelector("#grades-needed-note");
   const remainingEl = document.querySelector("#grades-remaining");
   const goalEl = document.querySelector("#grades-goal");
+  const solveForEl = document.querySelector("#grades-solve-for");
+  const assumeOtherEl = document.querySelector("#grades-assume-other");
+  const assumeWrap = document.querySelector("#grades-assume-wrap");
+  const neededCheck = document.querySelector("#grades-needed-check");
   const scoreModeBar = document.querySelector("#grades-score-mode");
   const scoresHint = document.querySelector("#grades-scores-hint");
 
@@ -114,6 +118,8 @@
       name: partial?.name != null ? String(partial.name) : "New course",
       goal: String(partial?.goal ?? "90"),
       scoreMode: partial?.scoreMode === "points" ? "points" : "percent",
+      solveFor: partial?.solveFor != null ? String(partial.solveFor) : "auto",
+      assumeOther: partial?.assumeOther == null ? "" : String(partial.assumeOther),
       categories: Array.isArray(partial?.categories)
         ? partial.categories.map(makeCategory)
         : [
@@ -315,6 +321,23 @@
     });
   }
 
+  function categoryActiveWeights(category, droppedIds) {
+    const catWeight = Math.max(0, num(category.weight) || 0);
+    const active = category.items.filter((item) => !item.exempt && !droppedIds.has(item.id));
+    const overrides = active.map((item) => num(item.weightOverride));
+    const overrideSum = overrides.reduce((sum, value) => sum + (value != null && value > 0 ? value : 0), 0);
+    const freeCount = active.filter((_, index) => overrides[index] == null || overrides[index] <= 0).length;
+    const leftover = Math.max(0, catWeight - overrideSum);
+    const equal = freeCount ? leftover / freeCount : 0;
+    return new Map(
+      active.map((item, index) => {
+        const override = overrides[index];
+        const courseWeight = override != null && override > 0 ? override : equal;
+        return [item.id, { courseWeight, overridden: override != null && override > 0 }];
+      })
+    );
+  }
+
   function analyze() {
     const course = activeCourse();
     const kept = [];
@@ -324,52 +347,59 @@
     let categoryWeightSum = 0;
 
     course.categories.forEach((category) => {
-      const weighted = itemCourseWeights(category);
-      const activeWeighted = weighted.filter((entry) => !entry.exempt);
-      if (activeWeighted.some((entry) => entry.courseWeight > 0)) {
-        categoryWeightSum += Math.max(0, num(category.weight) || 0);
-      }
-      const scored = activeWeighted
-        .map((entry) => ({ ...entry, score: itemPercent(entry.item, course.scoreMode) }))
+      const mode = course.scoreMode;
+      const nonExempt = category.items.filter((item) => !item.exempt);
+      const scored = nonExempt
+        .map((item) => ({ item, score: itemPercent(item, mode) }))
         .filter((entry) => entry.score != null);
       const dropN = Math.max(0, Math.min(scored.length, Math.round(num(category.dropLowest) || 0)));
-      const sorted = scored.slice().sort((a, b) => a.score - b.score);
-      const droppedIds = new Set(sorted.slice(0, dropN).map((entry) => entry.item.id));
+      const droppedIds = new Set(
+        scored
+          .slice()
+          .sort((a, b) => a.score - b.score)
+          .slice(0, dropN)
+          .map((entry) => entry.item.id)
+      );
+      const weights = categoryActiveWeights(category, droppedIds);
+      if ([...weights.values()].some((entry) => entry.courseWeight > 0)) {
+        categoryWeightSum += Math.max(0, num(category.weight) || 0);
+      }
 
-      weighted.forEach((entry) => {
-        if (entry.exempt) {
-          exempted.push({
-            category: category.name,
-            name: entry.item.name,
-          });
+      category.items.forEach((item) => {
+        if (item.exempt) {
+          exempted.push({ category: category.name, name: item.name, id: item.id });
           return;
         }
-        const score = itemPercent(entry.item, course.scoreMode);
-        if (droppedIds.has(entry.item.id)) {
+        const score = itemPercent(item, mode);
+        if (droppedIds.has(item.id)) {
           dropped.push({
             category: category.name,
-            name: entry.item.name,
+            name: item.name,
+            id: item.id,
             score,
-            courseWeight: entry.courseWeight,
+            courseWeight: 0,
           });
           return;
         }
+        const meta = weights.get(item.id) || { courseWeight: 0 };
         if (score == null) {
-          if (entry.courseWeight > 0) {
+          if (meta.courseWeight > 0) {
             remaining.push({
               category: category.name,
-              name: entry.item.name,
-              courseWeight: entry.courseWeight,
+              name: item.name,
+              id: item.id,
+              courseWeight: meta.courseWeight,
             });
           }
           return;
         }
-        if (entry.courseWeight > 0) {
+        if (meta.courseWeight > 0) {
           kept.push({
             category: category.name,
-            name: entry.item.name,
+            name: item.name,
+            id: item.id,
             score,
-            courseWeight: entry.courseWeight,
+            courseWeight: meta.courseWeight,
           });
         }
       });
@@ -378,13 +408,10 @@
     const earned = kept.reduce((sum, row) => sum + row.score * row.courseWeight, 0);
     const doneWeight = kept.reduce((sum, row) => sum + row.courseWeight, 0);
     const remainWeight = remaining.reduce((sum, row) => sum + row.courseWeight, 0);
+    const totalWeight = doneWeight + remainWeight;
     const current = doneWeight > 0 ? earned / doneWeight : null;
+    const projectedIfZeroRemain = totalWeight > 0 ? earned / totalWeight : null;
     const goal = num(course.goal);
-    const totalKnown = doneWeight + remainWeight;
-    let needed = null;
-    if (goal != null && remainWeight > 0) {
-      needed = (goal * totalKnown - earned) / remainWeight;
-    }
 
     return {
       course,
@@ -396,10 +423,61 @@
       earned,
       doneWeight,
       remainWeight,
-      totalKnown,
+      totalWeight,
       current,
+      projectedIfZeroRemain,
       goal,
+    };
+  }
+
+  function pickDefaultSolveFor(remaining) {
+    if (!remaining.length) return "all";
+    const finalish = remaining.find((row) => /final/i.test(row.name));
+    if (finalish) return finalish.id;
+    return remaining.slice().sort((a, b) => b.courseWeight - a.courseWeight)[0].id;
+  }
+
+  function goalNeeded(result) {
+    const { course, earned, doneWeight, remainWeight, totalWeight, remaining, current, goal } = result;
+    if (goal == null || remainWeight <= 0 || totalWeight <= 0) {
+      return { needed: null, target: null, otherWeight: 0, assume: null, projected: null };
+    }
+
+    let solveFor = course.solveFor || "auto";
+    if (solveFor === "auto") solveFor = pickDefaultSolveFor(remaining);
+    if (solveFor !== "all" && !remaining.some((row) => row.id === solveFor)) {
+      solveFor = pickDefaultSolveFor(remaining);
+    }
+
+    if (solveFor === "all" || remaining.length === 1) {
+      const target = solveFor === "all" ? null : remaining[0];
+      const needed = (goal * totalWeight - earned) / remainWeight;
+      const projected = (earned + needed * remainWeight) / totalWeight;
+      return {
+        needed,
+        target: target || { id: "all", name: "all remaining work", courseWeight: remainWeight },
+        mode: "all",
+        otherWeight: 0,
+        assume: null,
+        projected,
+      };
+    }
+
+    const target = remaining.find((row) => row.id === solveFor);
+    const others = remaining.filter((row) => row.id !== solveFor);
+    const otherWeight = others.reduce((sum, row) => sum + row.courseWeight, 0);
+    let assume = num(course.assumeOther);
+    if (assume == null) assume = current != null ? current : goal;
+    const needed = (goal * totalWeight - earned - assume * otherWeight) / target.courseWeight;
+    const projected = (earned + assume * otherWeight + needed * target.courseWeight) / totalWeight;
+    return {
       needed,
+      target,
+      mode: "item",
+      others,
+      otherWeight,
+      assume,
+      projected,
     };
   }
 
@@ -450,6 +528,9 @@
     }
     if (document.activeElement !== goalEl) {
       goalEl.value = course.goal;
+    }
+    if (document.activeElement !== assumeOtherEl) {
+      assumeOtherEl.value = course.assumeOther;
     }
     courseRemove.disabled = state.courses.length <= 1;
     scoreModeBar.querySelectorAll("[data-score-mode]").forEach((button) => {
@@ -572,10 +653,9 @@
     const dropMap = new Set();
     const mode = activeCourse().scoreMode;
     activeCourse().categories.forEach((category) => {
-      const weighted = itemCourseWeights(category);
-      const scored = weighted
-        .filter((entry) => !entry.exempt)
-        .map((entry) => ({ ...entry, score: itemPercent(entry.item, mode) }))
+      const scored = category.items
+        .filter((item) => !item.exempt)
+        .map((item) => ({ item, score: itemPercent(item, mode) }))
         .filter((entry) => entry.score != null);
       const dropN = Math.max(0, Math.min(scored.length, Math.round(num(category.dropLowest) || 0)));
       scored
@@ -621,10 +701,11 @@
       }
       if (!exempt && weightInput && weightInput.dataset.equal === "1" && !weightInput.matches(":focus")) {
         if (!category) return;
-        const entry = itemCourseWeights(category).find((rowEntry) => rowEntry.item.id === id);
-        if (entry) {
-          weightInput.placeholder = String(Math.round(entry.courseWeight * 100) / 100);
-          weightInput.title = `Equal share ≈ ${formatGrade(entry.courseWeight)} of the course`;
+        const weights = categoryActiveWeights(category, dropMap);
+        const meta = weights.get(id);
+        if (meta) {
+          weightInput.placeholder = String(Math.round(meta.courseWeight * 100) / 100);
+          weightInput.title = `Equal share ≈ ${formatGrade(meta.courseWeight)} of the course`;
         }
       }
     });
@@ -669,9 +750,12 @@
       const list = document.createElement("div");
       list.className = "grades-items";
 
-      const weighted = itemCourseWeights(category);
-      weighted.forEach((entry, index) => {
-        const item = entry.item;
+      const activeWeights = categoryActiveWeights(category, dropMap);
+      category.items.forEach((item, index) => {
+        const meta = activeWeights.get(item.id) || {
+          courseWeight: 0,
+          overridden: num(item.weightOverride) != null && num(item.weightOverride) > 0,
+        };
         const row = document.createElement("div");
         row.className = "grade-item-row";
         row.classList.toggle("is-points", pointsMode);
@@ -744,17 +828,22 @@
           min: "0",
           max: "100",
           step: "0.01",
-          placeholder: item.exempt ? "—" : String(Math.round(entry.courseWeight * 100) / 100),
+          placeholder:
+            item.exempt || dropMap.has(item.id)
+              ? "—"
+              : String(Math.round(meta.courseWeight * 100) / 100),
           "aria-label": `${category.name} item ${index + 1} course weight override`,
           "data-field": "weight",
         });
         weight.disabled = item.exempt;
-        weight.dataset.equal = entry.overridden ? "0" : "1";
+        weight.dataset.equal = meta.overridden ? "0" : "1";
         weight.title = item.exempt
           ? "Exempt work is left out of the course total"
-          : entry.overridden
-            ? "Custom course weight"
-            : `Equal share ≈ ${formatGrade(entry.courseWeight)} of the course`;
+          : dropMap.has(item.id)
+            ? "Dropped for now — weight goes to the other items"
+            : meta.overridden
+              ? "Custom course weight"
+              : `Equal share ≈ ${formatGrade(meta.courseWeight)} of the course`;
         weight.addEventListener("input", () => {
           item.weightOverride = weight.value;
           weight.dataset.equal = num(weight.value) != null && num(weight.value) > 0 ? "0" : "1";
@@ -799,19 +888,40 @@
     });
   }
 
+  function renderSolveFor(remaining, selected) {
+    const focus = document.activeElement === solveForEl;
+    const value = selected || "all";
+    solveForEl.replaceChildren();
+    const all = document.createElement("option");
+    all.value = "all";
+    all.textContent = "All remaining (average)";
+    solveForEl.append(all);
+    remaining.forEach((row) => {
+      const option = document.createElement("option");
+      option.value = row.id;
+      option.textContent = `${row.name} (${formatGrade(row.courseWeight)})`;
+      solveForEl.append(option);
+    });
+    const exists = [...solveForEl.options].some((option) => option.value === value);
+    solveForEl.value = exists ? value : remaining.length ? pickDefaultSolveFor(remaining) : "all";
+    if (focus) solveForEl.focus();
+  }
+
   function compute() {
     const result = analyze();
     const {
       current,
       doneWeight,
       remainWeight,
-      needed,
+      totalWeight,
       goal,
       remaining,
       categoryWeightSum,
       dropped,
       exempted,
+      projectedIfZeroRemain,
     } = result;
+    const plan = goalNeeded(result);
 
     const overrideWarnings = result.course.categories
       .map((category) => {
@@ -849,11 +959,21 @@
       const exemptText = exempted.length
         ? ` Exempted ${exempted.length} item${exempted.length === 1 ? "" : "s"}.`
         : "";
-      currentNote.textContent = `From ${formatGrade(doneWeight)} of the course scored so far.${dropText}${exemptText}`;
+      const locked =
+        projectedIfZeroRemain != null
+          ? ` Locked in about ${formatGrade(projectedIfZeroRemain)} of the full course so far.`
+          : "";
+      currentNote.textContent = `Average on the ${formatGrade(doneWeight)} counted so far.${locked}${dropText}${exemptText}`;
     }
 
+    const selectedSolve =
+      result.course.solveFor === "auto" ? pickDefaultSolveFor(remaining) : result.course.solveFor;
+    renderSolveFor(remaining, selectedSolve === "auto" ? pickDefaultSolveFor(remaining) : selectedSolve);
+    const solvingItem = solveForEl.value !== "all";
+    assumeWrap.hidden = !solvingItem || remaining.length <= 1;
     neededEl.classList.remove("is-go", "is-hold");
     remainingEl.replaceChildren();
+    neededCheck.hidden = true;
 
     if (remainWeight <= 0) {
       neededEl.textContent = current == null ? "—" : formatGrade(current);
@@ -882,21 +1002,41 @@
       return;
     }
 
+    const { needed, target, mode, assume, otherWeight, projected } = plan;
     neededEl.textContent = formatGrade(needed);
+
     if (needed <= 0) {
       neededEl.classList.add("is-go");
-      neededNote.textContent = `You already clear ${formatGrade(goal)} even if remaining work is 0.`;
+      neededNote.textContent =
+        mode === "all"
+          ? `You already clear ${formatGrade(goal)} even if remaining work is 0.`
+          : `You already clear ${formatGrade(goal)} even with a 0 on ${target.name}.`;
     } else if (needed > 100) {
       neededEl.classList.add("is-hold");
-      neededNote.textContent = `You would need above 100% on the ${formatGrade(remainWeight)} still open to hit ${formatGrade(goal)}.`;
+      neededNote.textContent =
+        mode === "all"
+          ? `You would need above 100% on the ${formatGrade(remainWeight)} still open to hit ${formatGrade(goal)}.`
+          : `You would need above 100% on ${target.name} (${formatGrade(target.courseWeight)}) to hit ${formatGrade(goal)}.`;
     } else {
       neededEl.classList.add("is-go");
-      neededNote.textContent = `Average at least this on the ${formatGrade(remainWeight)} of the course still open.`;
+      neededNote.textContent =
+        mode === "all"
+          ? `Average at least this on all ${formatGrade(remainWeight)} still open to finish at ${formatGrade(goal)}.`
+          : `Score at least this on ${target.name} (${formatGrade(target.courseWeight)} of the course) to finish at ${formatGrade(goal)}.`;
+    }
+
+    if (mode === "item" && otherWeight > 0) {
+      neededCheck.hidden = false;
+      neededCheck.textContent = `Check: ${formatGrade(needed)} on ${target.name} and ${formatGrade(assume)} on the other ${formatGrade(otherWeight)} open → course ${formatGrade(projected)} (goal ${formatGrade(goal)}).`;
+    } else if (mode === "all") {
+      neededCheck.hidden = false;
+      neededCheck.textContent = `Check: averaging ${formatGrade(needed)} on all open work → course ${formatGrade(projected)} (goal ${formatGrade(goal)}).`;
     }
 
     remaining.forEach((row) => {
       const li = document.createElement("li");
-      li.textContent = `${row.category}: ${row.name} · ${formatGrade(row.courseWeight)}`;
+      const mark = plan.target && plan.target.id === row.id ? " ← solving" : "";
+      li.textContent = `${row.category}: ${row.name} · ${formatGrade(row.courseWeight)}${mark}`;
       remainingEl.append(li);
     });
     remainingEl.hidden = remaining.length === 0;
@@ -950,6 +1090,18 @@
 
   goalEl.addEventListener("input", () => {
     activeCourse().goal = goalEl.value;
+    save();
+    compute();
+  });
+
+  solveForEl.addEventListener("change", () => {
+    activeCourse().solveFor = solveForEl.value;
+    save();
+    compute();
+  });
+
+  assumeOtherEl.addEventListener("input", () => {
+    activeCourse().assumeOther = assumeOtherEl.value;
     save();
     compute();
   });

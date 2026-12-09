@@ -305,15 +305,24 @@
           <p class="grades-note" id="grades-current-note">Set up a category and enter a score to begin.</p>
         </div>
         <div class="grades-final">
-          <h2>Goal for remaining work</h2>
+          <h2>What do I need?</h2>
           <div class="grades-final-fields">
             <label>
               <span>Goal overall %</span>
               <input id="grades-goal" type="number" inputmode="decimal" min="0" max="100" step="0.01" value="90">
             </label>
+            <label>
+              <span>Solve for</span>
+              <select id="grades-solve-for"></select>
+            </label>
+            <label id="grades-assume-wrap">
+              <span>Assume on other open %</span>
+              <input id="grades-assume-other" type="number" inputmode="decimal" min="0" max="100" step="0.01" placeholder="Current avg">
+            </label>
           </div>
           <p class="grades-figure grades-needed" id="grades-needed">—</p>
-          <p class="grades-note" id="grades-needed-note">Enter scores to see what you need on the work still open.</p>
+          <p class="grades-note" id="grades-needed-note">Enter scores to see what you need on a final or other open work.</p>
+          <p class="grades-note" id="grades-needed-check" hidden></p>
           <ul class="grades-remaining" id="grades-remaining" hidden></ul>
         </div>
       </section>
