@@ -1,46 +1,37 @@
 (function () {
-  const rowsEl = document.querySelector("#grades-rows");
-  const addBtn = document.querySelector("#grades-add");
+  const STORAGE_KEY = "pie-grades-v2";
+  const LEGACY_KEY = "pie-grades";
+
+  const PRESETS = [
+    { type: "attendance", label: "Attendance" },
+    { type: "homework", label: "Homework" },
+    { type: "quizzes", label: "Quizzes" },
+    { type: "exams", label: "Exams" },
+    { type: "projects", label: "Projects" },
+    { type: "custom", label: "Custom" },
+  ];
+
+  const courseSelect = document.querySelector("#grades-course-select");
+  const courseAdd = document.querySelector("#grades-course-add");
+  const courseRemove = document.querySelector("#grades-course-remove");
+  const courseNameEl = document.querySelector("#grades-course-name");
+  const catAdd = document.querySelector("#grades-cat-add");
+  const setupEl = document.querySelector("#grades-setup");
+  const categoriesEl = document.querySelector("#grades-categories");
+  const weightNote = document.querySelector("#grades-weight-note");
   const currentEl = document.querySelector("#grades-current");
   const currentNote = document.querySelector("#grades-current-note");
   const neededEl = document.querySelector("#grades-needed");
   const neededNote = document.querySelector("#grades-needed-note");
-  const finalWeightEl = document.querySelector("#grades-final-weight");
+  const remainingEl = document.querySelector("#grades-remaining");
   const goalEl = document.querySelector("#grades-goal");
-  const STORAGE_KEY = "pie-grades";
-
-  let rows = [
-    { id: uid(), name: "Homework", score: "92", weight: "20" },
-    { id: uid(), name: "Quizzes", score: "88", weight: "15" },
-    { id: uid(), name: "Midterm", score: "84", weight: "25" },
-  ];
-  let finalWeight = "20";
-  let goal = "90";
-
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    if (saved && Array.isArray(saved.rows) && saved.rows.length) {
-      rows = saved.rows.map((row) => ({
-        id: row.id || uid(),
-        name: String(row.name || ""),
-        score: String(row.score ?? ""),
-        weight: String(row.weight ?? ""),
-      }));
-    }
-    if (saved && saved.finalWeight != null) finalWeight = String(saved.finalWeight);
-    if (saved && saved.goal != null) goal = String(saved.goal);
-  } catch (error) {
-    // Defaults stay in place if storage is blocked or corrupt.
-  }
-
-  finalWeightEl.value = finalWeight;
-  goalEl.value = goal;
 
   function uid() {
     return `g-${Math.random().toString(36).slice(2, 9)}`;
   }
 
   function num(value) {
+    if (value === "" || value == null) return null;
     const n = Number(value);
     return Number.isFinite(n) ? n : null;
   }
@@ -51,158 +42,739 @@
     return `${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(2)}%`;
   }
 
-  function save() {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          rows,
-          finalWeight: finalWeightEl.value,
-          goal: goalEl.value,
+  function presetLabel(type) {
+    return PRESETS.find((p) => p.type === type)?.label || "Custom";
+  }
+
+  function defaultItemName(type, index) {
+    const labels = {
+      attendance: "Day",
+      homework: "HW",
+      quizzes: "Quiz",
+      exams: "Exam",
+      projects: "Project",
+      custom: "Item",
+    };
+    return `${labels[type] || "Item"} ${index + 1}`;
+  }
+
+  function makeItems(type, count, existing) {
+    const n = Math.max(1, Math.min(40, Math.round(count) || 1));
+    const prior = Array.isArray(existing) ? existing : [];
+    const items = [];
+    for (let i = 0; i < n; i += 1) {
+      const prev = prior[i];
+      items.push(
+        prev
+          ? {
+              id: prev.id || uid(),
+              name: String(prev.name || defaultItemName(type, i)),
+              score: prev.score == null ? "" : String(prev.score),
+              weightOverride:
+                prev.weightOverride == null || prev.weightOverride === ""
+                  ? ""
+                  : String(prev.weightOverride),
+            }
+          : {
+              id: uid(),
+              name: defaultItemName(type, i),
+              score: "",
+              weightOverride: "",
+            }
+      );
+    }
+    return items;
+  }
+
+  function makeCategory(partial) {
+    const type = partial?.type || "homework";
+    const count = num(partial?.count) ?? (partial?.items?.length || 5);
+    return {
+      id: partial?.id || uid(),
+      type,
+      name: String(partial?.name || presetLabel(type)),
+      weight: String(partial?.weight ?? "20"),
+      dropLowest: String(partial?.dropLowest ?? "0"),
+      count: String(count),
+      items: makeItems(type, count, partial?.items),
+    };
+  }
+
+  function makeCourse(partial) {
+    return {
+      id: partial?.id || uid(),
+      name: String(partial?.name || "New course"),
+      goal: String(partial?.goal ?? "90"),
+      categories: Array.isArray(partial?.categories)
+        ? partial.categories.map(makeCategory)
+        : [
+            makeCategory({ type: "homework", weight: "20", count: 5, dropLowest: "1" }),
+            makeCategory({ type: "quizzes", weight: "15", count: 4, dropLowest: "1" }),
+            makeCategory({
+              type: "exams",
+              weight: "65",
+              count: 3,
+              dropLowest: "0",
+              items: [
+                { id: uid(), name: "Exam 1", score: "", weightOverride: "15" },
+                { id: uid(), name: "Exam 2", score: "", weightOverride: "20" },
+                { id: uid(), name: "Final", score: "", weightOverride: "30" },
+              ],
+            }),
+          ],
+    };
+  }
+
+  function blankState() {
+    const course = makeCourse({
+      name: "Calculus I",
+      goal: "90",
+      categories: [
+        makeCategory({
+          type: "homework",
+          weight: "20",
+          count: 8,
+          dropLowest: "2",
+          items: [
+            { id: uid(), name: "HW 1", score: "95", weightOverride: "" },
+            { id: uid(), name: "HW 2", score: "88", weightOverride: "" },
+            { id: uid(), name: "HW 3", score: "72", weightOverride: "" },
+            { id: uid(), name: "HW 4", score: "91", weightOverride: "" },
+            { id: uid(), name: "HW 5", score: "86", weightOverride: "" },
+            { id: uid(), name: "HW 6", score: "", weightOverride: "" },
+            { id: uid(), name: "HW 7", score: "", weightOverride: "" },
+            { id: uid(), name: "HW 8", score: "", weightOverride: "" },
+          ],
+        }),
+        makeCategory({
+          type: "quizzes",
+          weight: "15",
+          count: 4,
+          dropLowest: "1",
+          items: [
+            { id: uid(), name: "Quiz 1", score: "90", weightOverride: "" },
+            { id: uid(), name: "Quiz 2", score: "78", weightOverride: "" },
+            { id: uid(), name: "Quiz 3", score: "94", weightOverride: "" },
+            { id: uid(), name: "Quiz 4", score: "", weightOverride: "" },
+          ],
+        }),
+        makeCategory({
+          type: "exams",
+          weight: "65",
+          count: 3,
+          dropLowest: "0",
+          items: [
+            { id: uid(), name: "Exam 1", score: "84", weightOverride: "15" },
+            { id: uid(), name: "Exam 2", score: "", weightOverride: "20" },
+            { id: uid(), name: "Final", score: "", weightOverride: "30" },
+          ],
+        }),
+      ],
+    });
+    return { version: 2, activeCourseId: course.id, courses: [course] };
+  }
+
+  function migrateLegacy(raw) {
+    if (!raw || !Array.isArray(raw.rows) || !raw.rows.length) return null;
+    const categories = raw.rows.map((row) =>
+      makeCategory({
+        type: "custom",
+        name: row.name || "Score",
+        weight: String(row.weight ?? "0"),
+        count: 1,
+        dropLowest: "0",
+        items: [{ id: uid(), name: row.name || "Score", score: String(row.score ?? ""), weightOverride: String(row.weight ?? "") }],
+      })
+    );
+    const finalW = num(raw.finalWeight);
+    if (finalW != null && finalW > 0) {
+      categories.push(
+        makeCategory({
+          type: "exams",
+          name: "Final",
+          weight: String(finalW),
+          count: 1,
+          dropLowest: "0",
+          items: [{ id: uid(), name: "Final", score: "", weightOverride: String(finalW) }],
         })
       );
+    }
+    const course = makeCourse({
+      name: "Imported course",
+      goal: String(raw.goal ?? "90"),
+      categories,
+    });
+    return { version: 2, activeCourseId: course.id, courses: [course] };
+  }
+
+  function loadState() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      if (saved && saved.version === 2 && Array.isArray(saved.courses) && saved.courses.length) {
+        return {
+          version: 2,
+          activeCourseId: saved.activeCourseId || saved.courses[0].id,
+          courses: saved.courses.map(makeCourse),
+        };
+      }
+    } catch (error) {
+      // Fall through to legacy or defaults.
+    }
+    try {
+      const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null");
+      const migrated = migrateLegacy(legacy);
+      if (migrated) return migrated;
+    } catch (error) {
+      // Defaults stay in place.
+    }
+    return blankState();
+  }
+
+  let state = loadState();
+
+  function activeCourse() {
+    return state.courses.find((c) => c.id === state.activeCourseId) || state.courses[0];
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (error) {
       // The page still works for this visit if storage is blocked.
     }
   }
 
-  function readRows() {
-    return rows
-      .map((row) => ({
-        name: row.name.trim(),
-        score: num(row.score),
-        weight: num(row.weight),
-      }))
-      .filter((row) => row.score !== null && row.weight !== null && row.weight > 0);
+  function syncItemCount(category) {
+    const count = Math.max(1, Math.min(40, Math.round(num(category.count) || category.items.length || 1)));
+    category.count = String(count);
+    category.items = makeItems(category.type, count, category.items);
   }
 
-  function compute() {
-    const ready = readRows();
-    const earned = ready.reduce((sum, row) => sum + row.score * row.weight, 0);
-    const weightSum = ready.reduce((sum, row) => sum + row.weight, 0);
-    const current = weightSum > 0 ? earned / weightSum : null;
-    const finalW = num(finalWeightEl.value);
-    const target = num(goalEl.value);
-
-    if (current === null) {
-      currentEl.textContent = "—";
-      currentNote.textContent = "Add a score and a weight to begin.";
-      neededEl.textContent = "—";
-      neededEl.classList.remove("is-go", "is-hold");
-      neededNote.textContent = "Enter scores to see what you need on the final.";
-      return;
-    }
-
-    currentEl.textContent = formatGrade(current);
-    currentNote.textContent =
-      ready.length === 1
-        ? `From 1 score totaling ${formatGrade(weightSum)} of the course so far.`
-        : `From ${ready.length} scores totaling ${formatGrade(weightSum)} of the course so far.`;
-
-    if (finalW === null || finalW <= 0 || target === null) {
-      neededEl.textContent = "—";
-      neededEl.classList.remove("is-go", "is-hold");
-      neededNote.textContent = "Set the final weight and the overall goal.";
-      return;
-    }
-
-    const courseTotal = weightSum + finalW;
-    const needed = (target * courseTotal - earned) / finalW;
-    neededEl.textContent = formatGrade(needed);
-    neededEl.classList.remove("is-go", "is-hold");
-
-    if (needed <= 0) {
-      neededEl.classList.add("is-go");
-      neededNote.textContent = `You already clear a ${formatGrade(target)} overall, even with a 0 on the final.`;
-    } else if (needed > 100) {
-      neededEl.classList.add("is-hold");
-      neededNote.textContent = `You would need above 100% on a ${formatGrade(finalW)} final to hit ${formatGrade(target)}.`;
-    } else {
-      neededEl.classList.add("is-go");
-      neededNote.textContent = `Score at least this on a ${formatGrade(finalW)} final to finish at ${formatGrade(target)}.`;
-    }
+  function itemCourseWeights(category) {
+    const catWeight = Math.max(0, num(category.weight) || 0);
+    const items = category.items;
+    const overrides = items.map((item) => num(item.weightOverride));
+    const overrideSum = overrides.reduce((sum, value) => sum + (value != null && value > 0 ? value : 0), 0);
+    const freeIndexes = items
+      .map((item, index) => ({ item, index, override: overrides[index] }))
+      .filter((entry) => entry.override == null || entry.override <= 0);
+    const leftover = Math.max(0, catWeight - overrideSum);
+    const equal = freeIndexes.length ? leftover / freeIndexes.length : 0;
+    return items.map((item, index) => {
+      const override = overrides[index];
+      const courseWeight = override != null && override > 0 ? override : equal;
+      return { item, courseWeight, overridden: override != null && override > 0 };
+    });
   }
 
-  function render() {
-    rowsEl.replaceChildren();
-    rows.forEach((row, index) => {
-      const el = document.createElement("div");
-      el.className = "grade-row";
-      el.dataset.id = row.id;
+  function analyze() {
+    const course = activeCourse();
+    const kept = [];
+    const remaining = [];
+    const dropped = [];
+    let categoryWeightSum = 0;
 
-      const name = document.createElement("input");
-      name.type = "text";
-      name.dataset.field = "name";
-      name.placeholder = "Category";
-      name.value = row.name;
-      name.setAttribute("aria-label", `Score ${index + 1} name`);
+    course.categories.forEach((category) => {
+      categoryWeightSum += Math.max(0, num(category.weight) || 0);
+      const weighted = itemCourseWeights(category);
+      const scored = weighted
+        .map((entry) => ({ ...entry, score: num(entry.item.score) }))
+        .filter((entry) => entry.score != null);
+      const dropN = Math.max(0, Math.min(scored.length, Math.round(num(category.dropLowest) || 0)));
+      const sorted = scored.slice().sort((a, b) => a.score - b.score);
+      const droppedIds = new Set(sorted.slice(0, dropN).map((entry) => entry.item.id));
 
-      const score = document.createElement("input");
-      score.type = "number";
-      score.dataset.field = "score";
-      score.inputMode = "decimal";
-      score.min = "0";
-      score.max = "100";
-      score.step = "0.01";
-      score.placeholder = "0–100";
-      score.value = row.score;
-      score.setAttribute("aria-label", `Score ${index + 1} percent`);
+      weighted.forEach((entry) => {
+        const score = num(entry.item.score);
+        if (droppedIds.has(entry.item.id)) {
+          dropped.push({
+            category: category.name,
+            name: entry.item.name,
+            score,
+            courseWeight: entry.courseWeight,
+          });
+          return;
+        }
+        if (score == null) {
+          if (entry.courseWeight > 0) {
+            remaining.push({
+              category: category.name,
+              name: entry.item.name,
+              courseWeight: entry.courseWeight,
+            });
+          }
+          return;
+        }
+        if (entry.courseWeight > 0) {
+          kept.push({
+            category: category.name,
+            name: entry.item.name,
+            score,
+            courseWeight: entry.courseWeight,
+          });
+        }
+      });
+    });
 
-      const weight = document.createElement("input");
-      weight.type = "number";
-      weight.dataset.field = "weight";
-      weight.inputMode = "decimal";
-      weight.min = "0";
-      weight.max = "100";
-      weight.step = "0.01";
-      weight.placeholder = "Weight";
-      weight.value = row.weight;
-      weight.setAttribute("aria-label", `Score ${index + 1} weight`);
+    const earned = kept.reduce((sum, row) => sum + row.score * row.courseWeight, 0);
+    const doneWeight = kept.reduce((sum, row) => sum + row.courseWeight, 0);
+    const remainWeight = remaining.reduce((sum, row) => sum + row.courseWeight, 0);
+    const current = doneWeight > 0 ? earned / doneWeight : null;
+    const goal = num(course.goal);
+    const totalKnown = doneWeight + remainWeight;
+    let needed = null;
+    if (goal != null && remainWeight > 0) {
+      needed = (goal * totalKnown - earned) / remainWeight;
+    }
+
+    return {
+      course,
+      categoryWeightSum,
+      kept,
+      remaining,
+      dropped,
+      earned,
+      doneWeight,
+      remainWeight,
+      totalKnown,
+      current,
+      goal,
+      needed,
+    };
+  }
+
+  function field(labelText, input) {
+    const label = document.createElement("label");
+    label.className = "grades-field";
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    label.append(span, input);
+    return label;
+  }
+
+  function numberInput(value, attrs) {
+    const input = document.createElement("input");
+    input.type = "number";
+    input.inputMode = "decimal";
+    input.value = value;
+    Object.entries(attrs || {}).forEach(([key, val]) => {
+      if (key === "className") input.className = val;
+      else input.setAttribute(key, val);
+    });
+    return input;
+  }
+
+  function textInput(value, attrs) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = value;
+    Object.entries(attrs || {}).forEach(([key, val]) => {
+      if (key === "className") input.className = val;
+      else input.setAttribute(key, val);
+    });
+    return input;
+  }
+
+  function renderCourses() {
+    const course = activeCourse();
+    courseSelect.replaceChildren();
+    state.courses.forEach((item) => {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = item.name || "Untitled course";
+      option.selected = item.id === course.id;
+      courseSelect.append(option);
+    });
+    courseNameEl.value = course.name;
+    goalEl.value = course.goal;
+    courseRemove.disabled = state.courses.length <= 1;
+  }
+
+  function renderSetup() {
+    const course = activeCourse();
+    setupEl.replaceChildren();
+
+    course.categories.forEach((category, index) => {
+      const row = document.createElement("div");
+      row.className = "grades-setup-row";
+
+      const type = document.createElement("select");
+      type.setAttribute("aria-label", `Category ${index + 1} type`);
+      PRESETS.forEach((preset) => {
+        const option = document.createElement("option");
+        option.value = preset.type;
+        option.textContent = preset.label;
+        option.selected = category.type === preset.type;
+        type.append(option);
+      });
+      type.addEventListener("change", () => {
+        category.type = type.value;
+        if (!category.name || PRESETS.some((p) => p.label === category.name)) {
+          category.name = presetLabel(category.type);
+        }
+        syncItemCount(category);
+        paint();
+      });
+
+      const name = textInput(category.name, {
+        "aria-label": `Category ${index + 1} name`,
+        maxlength: "60",
+      });
+      name.addEventListener("input", () => {
+        category.name = name.value;
+        save();
+        renderCourses();
+        const title = categoriesEl.querySelector(`[data-cat-title="${category.id}"]`);
+        if (title) title.textContent = category.name;
+        compute();
+      });
+
+      const weight = numberInput(category.weight, {
+        min: "0",
+        max: "100",
+        step: "0.01",
+        "aria-label": `Category ${index + 1} course percent`,
+      });
+      weight.addEventListener("input", () => {
+        category.weight = weight.value;
+        const meta = categoriesEl.querySelector(`[data-cat-id="${category.id}"] .grades-cat-meta`);
+        if (meta) meta.textContent = `${formatGrade(num(category.weight) || 0)} of course · drop ${category.dropLowest || 0}`;
+        save();
+        compute();
+        refreshItemMarks();
+      });
+
+      const count = numberInput(category.count, {
+        min: "1",
+        max: "40",
+        step: "1",
+        "aria-label": `Category ${index + 1} item count`,
+      });
+      count.addEventListener("change", () => {
+        category.count = count.value;
+        syncItemCount(category);
+        paint();
+      });
+
+      const drop = numberInput(category.dropLowest, {
+        min: "0",
+        max: "40",
+        step: "1",
+        "aria-label": `Category ${index + 1} drop lowest`,
+      });
+      drop.addEventListener("input", () => {
+        category.dropLowest = drop.value;
+        save();
+        compute();
+        renderScorePanels();
+      });
 
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "grade-remove";
       remove.textContent = "Remove";
-      remove.setAttribute("aria-label", `Remove score ${index + 1}`);
-      remove.disabled = rows.length <= 1;
+      remove.disabled = course.categories.length <= 1;
       remove.addEventListener("click", () => {
-        if (rows.length <= 1) return;
-        rows = rows.filter((item) => item.id !== row.id);
-        render();
-        save();
-        compute();
+        if (course.categories.length <= 1) return;
+        course.categories = course.categories.filter((item) => item.id !== category.id);
+        paint();
       });
 
-      [name, score, weight].forEach((input) => {
-        input.addEventListener("input", () => {
-          row[input.dataset.field] = input.value;
+      row.append(
+        field("Type", type),
+        field("Name", name),
+        field("Course %", weight),
+        field("Items", count),
+        field("Drop lowest", drop),
+        remove
+      );
+      setupEl.append(row);
+    });
+  }
+
+  function droppedItemIds() {
+    const dropMap = new Set();
+    activeCourse().categories.forEach((category) => {
+      const weighted = itemCourseWeights(category);
+      const scored = weighted
+        .map((entry) => ({ ...entry, score: num(entry.item.score) }))
+        .filter((entry) => entry.score != null);
+      const dropN = Math.max(0, Math.min(scored.length, Math.round(num(category.dropLowest) || 0)));
+      scored
+        .slice()
+        .sort((a, b) => a.score - b.score)
+        .slice(0, dropN)
+        .forEach((entry) => dropMap.add(entry.item.id));
+    });
+    return dropMap;
+  }
+
+  function refreshItemMarks() {
+    const dropMap = droppedItemIds();
+    categoriesEl.querySelectorAll(".grade-item-row").forEach((row) => {
+      const id = row.dataset.itemId;
+      const scoreInput = row.querySelector('input[data-field="score"]');
+      const weightInput = row.querySelector('input[data-field="weight"]');
+      const tag = row.querySelector(".grade-item-tag");
+      const score = num(scoreInput?.value);
+      const dropped = dropMap.has(id);
+      row.classList.toggle("is-dropped", dropped);
+      if (tag) {
+        if (dropped) tag.textContent = "Dropped";
+        else if (score == null) tag.textContent = "Open";
+        else tag.textContent = "In";
+      }
+      if (weightInput && weightInput.dataset.equal === "1" && !weightInput.matches(":focus")) {
+        const category = activeCourse().categories.find((cat) => cat.id === row.dataset.catId);
+        if (!category) return;
+        const entry = itemCourseWeights(category).find((item) => item.item.id === id);
+        if (entry) {
+          weightInput.placeholder = String(
+            Math.round(entry.courseWeight * 100) / 100
+          );
+          weightInput.title = `Equal share ≈ ${formatGrade(entry.courseWeight)} of the course`;
+        }
+      }
+    });
+  }
+
+  function renderScorePanels() {
+    const course = activeCourse();
+    const dropMap = droppedItemIds();
+    const openIds = new Set(
+      Array.from(categoriesEl.querySelectorAll("details.grades-cat")).map((el) => ({
+        id: el.dataset.catId,
+        open: el.open,
+      }))
+    );
+    const openMap = new Map(Array.from(openIds).map((entry) => [entry.id, entry.open]));
+
+    categoriesEl.replaceChildren();
+    course.categories.forEach((category) => {
+      const panel = document.createElement("details");
+      panel.className = "grades-cat";
+      panel.dataset.catId = category.id;
+      panel.open = openMap.has(category.id) ? openMap.get(category.id) : true;
+
+      const summary = document.createElement("summary");
+      const title = document.createElement("span");
+      title.dataset.catTitle = category.id;
+      title.textContent = category.name;
+      const meta = document.createElement("span");
+      meta.className = "grades-cat-meta";
+      meta.textContent = `${formatGrade(num(category.weight) || 0)} of course · drop ${category.dropLowest || 0}`;
+      summary.append(title, meta);
+
+      const cols = document.createElement("div");
+      cols.className = "grades-item-cols";
+      cols.setAttribute("aria-hidden", "true");
+      cols.innerHTML = "<span>Item</span><span>Score %</span><span>Weight % (course)</span><span></span>";
+
+      const list = document.createElement("div");
+      list.className = "grades-items";
+
+      const weighted = itemCourseWeights(category);
+      weighted.forEach((entry, index) => {
+        const item = entry.item;
+        const row = document.createElement("div");
+        row.className = "grade-item-row";
+        row.dataset.itemId = item.id;
+        row.dataset.catId = category.id;
+        if (dropMap.has(item.id)) row.classList.add("is-dropped");
+
+        const name = textInput(item.name, {
+          "aria-label": `${category.name} item ${index + 1} name`,
+          maxlength: "60",
+          "data-field": "name",
+        });
+        name.addEventListener("input", () => {
+          item.name = name.value;
           save();
           compute();
         });
+
+        const score = numberInput(item.score, {
+          min: "0",
+          max: "100",
+          step: "0.01",
+          placeholder: "Open",
+          "aria-label": `${category.name} item ${index + 1} score`,
+          "data-field": "score",
+        });
+        score.addEventListener("input", () => {
+          item.score = score.value;
+          save();
+          compute();
+          refreshItemMarks();
+        });
+
+        const weight = numberInput(item.weightOverride, {
+          min: "0",
+          max: "100",
+          step: "0.01",
+          placeholder: String(Math.round(entry.courseWeight * 100) / 100),
+          "aria-label": `${category.name} item ${index + 1} course weight override`,
+          "data-field": "weight",
+        });
+        weight.dataset.equal = entry.overridden ? "0" : "1";
+        weight.title = entry.overridden
+          ? "Custom course weight"
+          : `Equal share ≈ ${formatGrade(entry.courseWeight)} of the course`;
+        weight.addEventListener("input", () => {
+          item.weightOverride = weight.value;
+          weight.dataset.equal = num(weight.value) != null && num(weight.value) > 0 ? "0" : "1";
+          save();
+          compute();
+          refreshItemMarks();
+        });
+
+        const tag = document.createElement("span");
+        tag.className = "grade-item-tag";
+        if (dropMap.has(item.id)) tag.textContent = "Dropped";
+        else if (num(item.score) == null) tag.textContent = "Open";
+        else tag.textContent = "In";
+
+        row.append(name, score, weight, tag);
+        list.append(row);
       });
 
-      el.append(name, score, weight, remove);
-      rowsEl.append(el);
+      panel.append(summary, cols, list);
+      categoriesEl.append(panel);
     });
-    compute();
   }
 
-  addBtn.addEventListener("click", () => {
-    rows.push({ id: uid(), name: "", score: "", weight: "" });
-    render();
+  function compute() {
+    const result = analyze();
+    const { current, doneWeight, remainWeight, needed, goal, remaining, categoryWeightSum, dropped } = result;
+
+    const overrideWarnings = result.course.categories
+      .map((category) => {
+        const catWeight = Math.max(0, num(category.weight) || 0);
+        const overrideSum = category.items.reduce((sum, item) => {
+          const value = num(item.weightOverride);
+          return sum + (value != null && value > 0 ? value : 0);
+        }, 0);
+        if (overrideSum > catWeight + 0.05) {
+          return `${category.name} item weights (${formatGrade(overrideSum)}) exceed the category (${formatGrade(catWeight)}).`;
+        }
+        return null;
+      })
+      .filter(Boolean);
+
+    if (overrideWarnings.length) {
+      weightNote.textContent = overrideWarnings.join(" ");
+    } else if (categoryWeightSum > 0 && Math.abs(categoryWeightSum - 100) > 0.05) {
+      weightNote.textContent = `Category weights add to ${formatGrade(categoryWeightSum)} of the course (usually 100%).`;
+    } else if (categoryWeightSum === 0) {
+      weightNote.textContent = "Add category weights so items count toward the course.";
+    } else {
+      weightNote.textContent = "Category weights add to 100%.";
+    }
+
+    if (current == null) {
+      currentEl.textContent = "—";
+      currentNote.textContent = "Set up a category and enter a score to begin.";
+    } else {
+      currentEl.textContent = formatGrade(current);
+      const dropText = dropped.length
+        ? ` Dropped ${dropped.length} low score${dropped.length === 1 ? "" : "s"}.`
+        : "";
+      currentNote.textContent = `From ${formatGrade(doneWeight)} of the course scored so far.${dropText}`;
+    }
+
+    neededEl.classList.remove("is-go", "is-hold");
+    remainingEl.replaceChildren();
+
+    if (remainWeight <= 0) {
+      neededEl.textContent = current == null ? "—" : formatGrade(current);
+      if (current == null) {
+        neededNote.textContent = "Nothing left open yet.";
+        remainingEl.hidden = true;
+      } else if (goal != null && current >= goal) {
+        neededEl.classList.add("is-go");
+        neededNote.textContent = `All scored work is in. You are at or above a ${formatGrade(goal)} goal.`;
+        remainingEl.hidden = true;
+      } else if (goal != null) {
+        neededEl.classList.add("is-hold");
+        neededNote.textContent = `All scored work is in, short of a ${formatGrade(goal)} goal.`;
+        remainingEl.hidden = true;
+      } else {
+        neededNote.textContent = "Set a goal overall %.";
+        remainingEl.hidden = true;
+      }
+      return;
+    }
+
+    if (goal == null) {
+      neededEl.textContent = "—";
+      neededNote.textContent = "Set a goal overall %.";
+      remainingEl.hidden = true;
+      return;
+    }
+
+    neededEl.textContent = formatGrade(needed);
+    if (needed <= 0) {
+      neededEl.classList.add("is-go");
+      neededNote.textContent = `You already clear ${formatGrade(goal)} even if remaining work is 0.`;
+    } else if (needed > 100) {
+      neededEl.classList.add("is-hold");
+      neededNote.textContent = `You would need above 100% on the ${formatGrade(remainWeight)} still open to hit ${formatGrade(goal)}.`;
+    } else {
+      neededEl.classList.add("is-go");
+      neededNote.textContent = `Average at least this on the ${formatGrade(remainWeight)} of the course still open.`;
+    }
+
+    remaining.forEach((row) => {
+      const li = document.createElement("li");
+      li.textContent = `${row.category}: ${row.name} · ${formatGrade(row.courseWeight)}`;
+      remainingEl.append(li);
+    });
+    remainingEl.hidden = remaining.length === 0;
+  }
+
+  function paint() {
+    renderCourses();
+    renderSetup();
+    renderScorePanels();
+    compute();
     save();
-    const lastName = rowsEl.querySelector(".grade-row:last-child input[data-field='name']");
-    if (lastName) lastName.focus();
+  }
+
+  courseSelect.addEventListener("change", () => {
+    state.activeCourseId = courseSelect.value;
+    paint();
   });
 
-  finalWeightEl.addEventListener("input", () => {
-    save();
-    compute();
+  courseAdd.addEventListener("click", () => {
+    const course = makeCourse({ name: `Course ${state.courses.length + 1}` });
+    state.courses.push(course);
+    state.activeCourseId = course.id;
+    paint();
   });
+
+  courseRemove.addEventListener("click", () => {
+    if (state.courses.length <= 1) return;
+    state.courses = state.courses.filter((course) => course.id !== state.activeCourseId);
+    state.activeCourseId = state.courses[0].id;
+    paint();
+  });
+
+  courseNameEl.addEventListener("input", () => {
+    activeCourse().name = courseNameEl.value;
+    save();
+    renderCourses();
+  });
+
   goalEl.addEventListener("input", () => {
+    activeCourse().goal = goalEl.value;
     save();
     compute();
   });
 
-  render();
+  catAdd.addEventListener("click", () => {
+    activeCourse().categories.push(makeCategory({ type: "custom", weight: "10", count: 3, dropLowest: "0" }));
+    paint();
+  });
+
+  paint();
 })();
