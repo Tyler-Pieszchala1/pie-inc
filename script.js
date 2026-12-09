@@ -1827,9 +1827,11 @@ function showRoom(room) {
 }
 
 const homeNote = document.querySelector("#home-note");
+const homeTip = document.querySelector("#home-tip");
 const homeNoteRest = homeNote.textContent;
 const rocketsNote = "Launch times, the rocket, and how the flight is going.";
 const gradesNote = "Scores, weights, and what you need on the final.";
+const tipLabels = { rockets: "Rockets", grades: "Grades" };
 let sliceHint = "";
 
 function showSliceNote(kind) {
@@ -1837,6 +1839,18 @@ function showSliceNote(kind) {
   if (sliceHint === "rockets") homeNote.textContent = rocketsNote;
   else if (sliceHint === "grades") homeNote.textContent = gradesNote;
   else homeNote.textContent = homeNoteRest;
+
+  if (!homeTip) return;
+  if (!sliceHint) {
+    homeTip.classList.remove("is-on");
+    homeTip.hidden = true;
+    homeTip.removeAttribute("data-kind");
+    return;
+  }
+  homeTip.textContent = tipLabels[sliceHint] || tipLabels.rockets;
+  homeTip.dataset.kind = sliceHint;
+  homeTip.hidden = false;
+  homeTip.classList.add("is-on");
 }
 
 function bindSlice(el, room, kind) {
