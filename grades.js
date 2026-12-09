@@ -297,30 +297,6 @@
     category.items = makeItems(category.type, count, category.items);
   }
 
-  function itemCourseWeights(category) {
-    const catWeight = Math.max(0, num(category.weight) || 0);
-    const active = category.items.filter((item) => !item.exempt);
-    const overrides = active.map((item) => num(item.weightOverride));
-    const overrideSum = overrides.reduce((sum, value) => sum + (value != null && value > 0 ? value : 0), 0);
-    const freeCount = active.filter((_, index) => overrides[index] == null || overrides[index] <= 0).length;
-    const leftover = Math.max(0, catWeight - overrideSum);
-    const equal = freeCount ? leftover / freeCount : 0;
-    const activeWeights = new Map(
-      active.map((item, index) => {
-        const override = overrides[index];
-        const courseWeight = override != null && override > 0 ? override : equal;
-        return [item.id, { courseWeight, overridden: override != null && override > 0 }];
-      })
-    );
-    return category.items.map((item) => {
-      if (item.exempt) {
-        return { item, courseWeight: 0, overridden: false, exempt: true };
-      }
-      const meta = activeWeights.get(item.id) || { courseWeight: 0, overridden: false };
-      return { item, courseWeight: meta.courseWeight, overridden: meta.overridden, exempt: false };
-    });
-  }
-
   function categoryActiveWeights(category, droppedIds) {
     const catWeight = Math.max(0, num(category.weight) || 0);
     const active = category.items.filter((item) => !item.exempt && !droppedIds.has(item.id));
