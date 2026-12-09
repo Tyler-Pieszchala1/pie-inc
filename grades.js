@@ -25,10 +25,10 @@
   const neededNote = document.querySelector("#grades-needed-note");
   const remainingEl = document.querySelector("#grades-remaining");
   const goalEl = document.querySelector("#grades-goal");
-  const trialScoreEl = document.querySelector("#grades-trial-score");
-  const trialLabel = document.querySelector("#grades-trial-label");
+  const courseFields = document.querySelector("#grades-course-fields");
+  const whatIfPanel = document.querySelector("#grades-whatif");
+  const whatIfList = document.querySelector("#grades-whatif-list");
   const goalWrap = document.querySelector("#grades-goal-wrap");
-  const trialWrap = document.querySelector("#grades-trial-wrap");
   const solveForEl = document.querySelector("#grades-solve-for");
   const assumeOtherEl = document.querySelector("#grades-assume-other");
   const assumeWrap = document.querySelector("#grades-assume-wrap");
@@ -123,11 +123,11 @@
       id: partial?.id || uid(),
       name: partial?.name != null ? String(partial.name) : "New course",
       goal: String(partial?.goal ?? "90"),
-      trialScore: partial?.trialScore == null ? "" : String(partial.trialScore),
       goalDirection: partial?.goalDirection === "item" ? "item" : "course",
       scoreMode: partial?.scoreMode === "points" ? "points" : "percent",
       solveFor: partial?.solveFor != null ? String(partial.solveFor) : "auto",
       assumeOther: partial?.assumeOther == null ? "" : String(partial.assumeOther),
+      whatIfs: partial?.whatIfs && typeof partial.whatIfs === "object" ? partial.whatIfs : {},
       categories: Array.isArray(partial?.categories)
         ? partial.categories.map(makeCategory)
         : [
@@ -454,48 +454,61 @@
     return { target, others, mode: others.length ? "item" : "all" };
   }
 
+  function whatIfPercent(entry, course) {
+    const saved = course.whatIfs?.[entry.id] || {};
+    if (course.scoreMode === "points") {
+      const earned = num(saved.earned);
+      const possible = num(saved.possible);
+      if (earned == null || possible == null || possible <= 0) return null;
+      return (earned / possible) * 100;
+    }
+    return num(saved.score);
+  }
+
   function goalPlan(result) {
     const { course, earned, remainWeight, totalWeight, remaining, current, goal } = result;
     if (remainWeight <= 0 || totalWeight <= 0 || !remaining.length) {
       return { figure: null, direction: course.goalDirection, target: null, otherWeight: 0, assume: null, projected: null };
     }
 
+    const direction = course.goalDirection === "item" ? "item" : "course";
+
+    if (direction === "item") {
+      let trialEarned = 0;
+      let trialWeight = 0;
+      let filled = 0;
+      const blanks = [];
+      remaining.forEach((row) => {
+        const trial = whatIfPercent(row, course);
+        if (trial == null) {
+          blanks.push(row);
+          return;
+        }
+        filled += 1;
+        trialEarned += trial * row.courseWeight;
+        trialWeight += row.courseWeight;
+      });
+      const projectedDenom = result.doneWeight + trialWeight;
+      const projected = projectedDenom > 0 ? (earned + trialEarned) / projectedDenom : null;
+      return {
+        figure: projected,
+        direction,
+        target: null,
+        mode: "whatif",
+        others: remaining,
+        otherWeight: remainWeight,
+        assume: null,
+        projected,
+        filled,
+        blanks,
+        trialWeight,
+      };
+    }
+
     const { target, others, mode } = resolveTarget(course, remaining);
     const otherWeight = others.reduce((sum, row) => sum + row.courseWeight, 0);
     let assume = num(course.assumeOther);
     if (assume == null) assume = current != null ? current : goal != null ? goal : 0;
-    const direction = course.goalDirection === "item" ? "item" : "course";
-
-    if (direction === "item") {
-      const trial = num(course.trialScore);
-      if (trial == null) {
-        return {
-          figure: null,
-          direction,
-          target,
-          mode,
-          others,
-          otherWeight,
-          assume,
-          projected: null,
-          trial: null,
-        };
-      }
-      const targetWeight = mode === "all" ? remainWeight : target.courseWeight;
-      const otherPart = mode === "all" ? 0 : assume * otherWeight;
-      const projected = (earned + otherPart + trial * targetWeight) / totalWeight;
-      return {
-        figure: projected,
-        direction,
-        target,
-        mode,
-        others,
-        otherWeight,
-        assume,
-        projected,
-        trial,
-      };
-    }
 
     if (goal == null) {
       return {
@@ -507,7 +520,6 @@
         otherWeight,
         assume,
         projected: null,
-        trial: null,
       };
     }
 
@@ -524,7 +536,6 @@
       otherWeight,
       assume,
       projected,
-      trial: null,
       goal,
     };
   }
@@ -576,9 +587,6 @@
     }
     if (document.activeElement !== goalEl) {
       goalEl.value = course.goal;
-    }
-    if (document.activeElement !== trialScoreEl) {
-      trialScoreEl.value = course.trialScore;
     }
     if (document.activeElement !== assumeOtherEl) {
       assumeOtherEl.value = course.assumeOther;
@@ -1036,12 +1044,10 @@
     renderSolveFor(remaining, selectedSolve);
     const direction = result.course.goalDirection === "item" ? "item" : "course";
     const solvingItem = solveForEl.value && solveForEl.value !== "all";
-    goalWrap.hidden = direction !== "course";
-    trialWrap.hidden = direction !== "item";
-    assumeWrap.hidden = !solvingItem || remaining.length <= 1;
-    if (plan.target) {
-      trialLabel.textContent = `Score on ${plan.target.name} %`;
-    }
+    courseFields.hidden = direction !== "course";
+    whatIfPanel.hidden = direction !== "item";
+    assumeWrap.hidden = direction !== "course" || !solvingItem || remaining.length <= 1;
+    if (direction === "item") renderWhatIfList(remaining, result.course);
     neededEl.classList.remove("is-go", "is-hold");
     remainingEl.replaceChildren();
     neededCheck.hidden = true;
@@ -1049,6 +1055,7 @@
     if (remainWeight <= 0) {
       neededEyebrow.textContent = "Course grade";
       neededEl.textContent = current == null ? "—" : formatGrade(current);
+      whatIfPanel.hidden = true;
       if (current == null) {
         neededNote.textContent = "Nothing left open yet.";
         remainingEl.hidden = true;
@@ -1061,13 +1068,13 @@
         neededNote.textContent = `All scored work is in, short of a ${formatGrade(goal)} goal.`;
         remainingEl.hidden = true;
       } else {
-        neededNote.textContent = "Set a course grade you want, or enter a trial score.";
+        neededNote.textContent = "Set a course grade you want, or try scores on open work.";
         remainingEl.hidden = true;
       }
       return;
     }
 
-    const { figure, target, mode, assume, otherWeight, projected, trial } = plan;
+    const { figure, target, mode, assume, otherWeight, projected, blanks, filled } = plan;
 
     if (direction === "course") {
       neededEyebrow.textContent =
@@ -1103,41 +1110,137 @@
         mode === "item" && otherWeight > 0
           ? `If you get ${formatGrade(figure)} on ${target.name} and ${formatGrade(assume)} on the other open work, the course lands at ${formatGrade(projected)}.`
           : `If you get ${formatGrade(figure)} on that, the course lands at ${formatGrade(projected)}.`;
-    } else {
-      neededEyebrow.textContent = "Your course grade would be";
-      if (trial == null) {
-        neededEl.textContent = "—";
-        neededNote.textContent = target
-          ? `Enter a score you might get on ${target.name}.`
-          : "Enter a score on the open item.";
-        remainingEl.hidden = remaining.length === 0;
-        return;
-      }
-      neededEl.textContent = formatGrade(figure);
-      if (goal != null && figure + 0.05 >= goal) neededEl.classList.add("is-go");
-      else if (goal != null) neededEl.classList.add("is-hold");
-      neededNote.textContent =
-        mode === "all"
-          ? `If you average ${formatGrade(trial)} on all remaining work.`
-          : `If you get ${formatGrade(trial)} on ${target.name}${
-              otherWeight > 0 ? ` and ${formatGrade(assume)} on the other open work` : ""
-            }.`;
-      neededCheck.hidden = goal == null;
-      if (goal != null) {
-        neededCheck.textContent =
-          figure + 0.05 >= goal
-            ? `That meets your ${formatGrade(goal)} course goal.`
-            : `That is short of your ${formatGrade(goal)} course goal.`;
-      }
+      remaining.forEach((row) => {
+        const li = document.createElement("li");
+        const mark = plan.target && plan.target.id === row.id ? " ← chosen item" : "";
+        li.textContent = `${row.category}: ${row.name} · ${formatGrade(row.courseWeight)}${mark}`;
+        remainingEl.append(li);
+      });
+      remainingEl.hidden = remaining.length === 0;
+      return;
     }
 
+    neededEyebrow.textContent = "Your course grade would be";
+    if (figure == null || filled === 0) {
+      neededEl.textContent = "—";
+      neededNote.textContent = "Type what-if scores on the open items above.";
+      remainingEl.hidden = true;
+      return;
+    }
+    neededEl.textContent = formatGrade(figure);
+    if (goal != null && figure + 0.05 >= goal) neededEl.classList.add("is-go");
+    else if (goal != null) neededEl.classList.add("is-hold");
+    neededNote.textContent =
+      blanks.length === 0
+        ? `Using your what-if scores on all ${filled} open item${filled === 1 ? "" : "s"}.`
+        : `Using ${filled} what-if score${filled === 1 ? "" : "s"}; ${blanks.length} open item${
+            blanks.length === 1 ? " is" : "s are"
+          } still blank.`;
+    neededCheck.hidden = goal == null;
+    if (goal != null) {
+      neededCheck.textContent =
+        figure + 0.05 >= goal
+          ? `That meets your ${formatGrade(goal)} course goal.`
+          : `That is short of your ${formatGrade(goal)} course goal.`;
+    }
+    remainingEl.hidden = true;
+  }
+
+  function renderWhatIfList(remaining, course) {
+    const active = document.activeElement;
+    const focusId = active?.getAttribute?.("data-what-if-id") || null;
+    const focusField = active?.getAttribute?.("data-field") || null;
+    whatIfList.replaceChildren();
+    if (!remaining.length) {
+      const empty = document.createElement("p");
+      empty.className = "grades-note";
+      empty.textContent = "Nothing open left to try.";
+      whatIfList.append(empty);
+      return;
+    }
     remaining.forEach((row) => {
-      const li = document.createElement("li");
-      const mark = plan.target && plan.target.id === row.id ? " ← chosen item" : "";
-      li.textContent = `${row.category}: ${row.name} · ${formatGrade(row.courseWeight)}${mark}`;
-      remainingEl.append(li);
+      const saved = course.whatIfs?.[row.id] || {};
+      const rowEl = document.createElement("div");
+      rowEl.className = "grades-whatif-row";
+      const label = document.createElement("div");
+      label.className = "grades-whatif-label";
+      label.innerHTML = `<strong>${row.name}</strong><span>${row.category} · ${formatGrade(
+        row.courseWeight
+      )}</span>`;
+
+      const fields = document.createElement("div");
+      fields.className =
+        course.scoreMode === "points" ? "grade-points-fields" : "grade-score-field";
+
+      if (!course.whatIfs) course.whatIfs = {};
+      const persist = () => {
+        save();
+        compute();
+      };
+
+      if (course.scoreMode === "points") {
+        const earned = numberInput(saved.earned || "", {
+          min: "0",
+          step: "0.01",
+          placeholder: "Earned",
+          "aria-label": `What-if points earned for ${row.name}`,
+          "data-field": "earned",
+          "data-what-if-id": row.id,
+        });
+        const possible = numberInput(saved.possible || "", {
+          min: "0",
+          step: "0.01",
+          placeholder: "Possible",
+          "aria-label": `What-if points possible for ${row.name}`,
+          "data-field": "possible",
+          "data-what-if-id": row.id,
+        });
+        const sync = () => {
+          course.whatIfs[row.id] = {
+            earned: earned.value,
+            possible: possible.value,
+            score: "",
+          };
+          persist();
+        };
+        earned.addEventListener("input", sync);
+        possible.addEventListener("input", sync);
+        fields.append(earned, possible);
+      } else {
+        const score = numberInput(saved.score || "", {
+          min: "0",
+          max: "100",
+          step: "0.01",
+          placeholder: "What-if %",
+          "aria-label": `What-if percent for ${row.name}`,
+          "data-field": "score",
+          "data-what-if-id": row.id,
+        });
+        score.addEventListener("input", () => {
+          course.whatIfs[row.id] = {
+            score: score.value,
+            earned: "",
+            possible: "",
+          };
+          persist();
+        });
+        fields.append(score);
+      }
+
+      rowEl.append(label, fields);
+      whatIfList.append(rowEl);
     });
-    remainingEl.hidden = remaining.length === 0;
+
+    if (focusId && focusField) {
+      const again = whatIfList.querySelector(
+        `[data-what-if-id="${focusId}"][data-field="${focusField}"]`
+      );
+      if (again) {
+        again.focus();
+        const end = again.value.length;
+        again.setSelectionRange(end, end);
+      }
+    }
   }
 
   function paint() {
@@ -1197,12 +1300,6 @@
 
   goalEl.addEventListener("input", () => {
     activeCourse().goal = goalEl.value;
-    save();
-    compute();
-  });
-
-  trialScoreEl.addEventListener("input", () => {
-    activeCourse().trialScore = trialScoreEl.value;
     save();
     compute();
   });
