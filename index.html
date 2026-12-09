@@ -251,16 +251,20 @@
           <h1>What do you need?</h1>
         </div>
         <div class="grades-courses" aria-label="Courses">
-          <label class="grades-course-pick">
-            <span>Switch course</span>
-            <select id="grades-course-select"></select>
-          </label>
-          <label class="grades-course-pick grades-course-rename">
-            <span>Course name</span>
-            <input id="grades-course-name" type="text" maxlength="80" autocomplete="off" placeholder="Name this course">
-          </label>
-          <button class="details" id="grades-course-add" type="button">Add course</button>
-          <button class="grade-remove" id="grades-course-remove" type="button">Remove</button>
+          <div class="grades-course-bar">
+            <label class="grades-course-pick">
+              <span>Course</span>
+              <select id="grades-course-select"></select>
+            </label>
+            <label class="grades-course-pick grades-course-rename">
+              <span>Rename</span>
+              <input id="grades-course-name" type="text" maxlength="80" autocomplete="off" placeholder="Name this course" spellcheck="false">
+            </label>
+          </div>
+          <div class="grades-course-actions">
+            <button class="details" id="grades-course-add" type="button">Add course</button>
+            <button class="grade-remove" id="grades-course-remove" type="button">Remove</button>
+          </div>
         </div>
       </div>
       <p class="grades-lead">Set up categories, enter scores, drop the lowest, and see what you still need on the work left.</p>
