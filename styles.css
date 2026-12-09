@@ -34,8 +34,8 @@ html[data-room="home"] #status-line, html[data-room="grades"] #status-line { vis
 .pie-ready { fill: var(--hold); }
 .pie-cuts { stroke: var(--bg); stroke-width: 3; stroke-linecap: butt; pointer-events: none; }
 .pie-ready-seam { pointer-events: none; }
-.pie-ready-seam-rim { stroke: var(--crust-edge); stroke-width: 7; stroke-linecap: butt; }
-.pie-ready-seam-fill { stroke: var(--gold); stroke-width: 4.25; stroke-linecap: butt; }
+.pie-ready-seam-rim { stroke: var(--crust-edge); stroke-width: 5; stroke-linecap: butt; }
+.pie-ready-seam-fill { stroke: var(--gold); stroke-width: 3; stroke-linecap: butt; }
 .pie-edge { fill: none; stroke: var(--crust-edge); stroke-width: 8; }
 g.pie-edge { pointer-events: none; }
 .slice-mark { pointer-events: none; }
