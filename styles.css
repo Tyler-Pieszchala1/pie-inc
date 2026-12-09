@@ -78,7 +78,7 @@ g.pie-edge { pointer-events: none; }
   box-shadow: 0 10px 24px var(--backdrop);
   pointer-events: none;
   opacity: 0;
-  transform: translate(8px, -105%);
+  transform: translate(6px, 8px);
   will-change: left, top, opacity;
 }
 .home-tip.is-on { opacity: 1; }
