@@ -1235,12 +1235,14 @@
 
     if (focusId && focusField) {
       const again = whatIfList.querySelector(
-        `[data-what-if-id="${focusId}"][data-field="${focusField}"]`
+        `[data-what-if-id="${CSS.escape(focusId)}"][data-field="${CSS.escape(focusField)}"]`
       );
       if (again) {
         again.focus();
-        const end = again.value.length;
-        again.setSelectionRange(end, end);
+        if (typeof again.setSelectionRange === "function" && again.type !== "number") {
+          const end = again.value.length;
+          again.setSelectionRange(end, end);
+        }
       }
     }
   }
