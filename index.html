@@ -65,8 +65,8 @@
         </g>
         <g id="slice-rockets">
           <path class="pie-ready" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>
-          <!-- Filled crust band: radial walls reach outer rim so corners stay sealed on pie-cut -->
-          <path class="pie-crust-band" d="M 100 26 L 100 18 A 82 82 0 0 1 171.01 59 L 164.09 63 A 74 74 0 0 0 100 26 Z"/>
+          <!-- Filled crust ribbon (angular overshoot + deep radials) so the outer corner is solid brown -->
+          <path class="pie-crust-band" d="M 96.76 38.08 L 95.6 16.12 A 84 84 0 0 1 174.84 61.86 L 155.24 71.85 A 62 62 0 0 0 96.76 38.08 Z"/>
           <g class="slice-mark" transform="translate(121.5 63) rotate(30)">
             <path d="M 0 -11 C 4.2 -6 5.2 -2 5.2 3 L 5.2 6.5 L -5.2 6.5 L -5.2 3 C -5.2 -2 -4.2 -6 0 -11 Z"/>
             <path d="M -5.2 2 L -10.5 8.5 L -5.2 6 Z"/>
@@ -76,7 +76,7 @@
         </g>
         <g id="slice-grades">
           <path class="pie-ready" d="M 100 100 L 167.55 61 A 78 78 0 0 1 167.55 139 Z"/>
-          <path class="pie-crust-band" d="M 164.09 63 L 171.01 59 A 82 82 0 0 1 171.01 141 L 164.09 137 A 74 74 0 0 0 164.09 63 Z"/>
+          <path class="pie-crust-band" d="M 152 66.23 L 170.45 54.25 A 84 84 0 0 1 170.45 145.75 L 152 133.77 A 62 62 0 0 0 152 66.23 Z"/>
           <g class="slice-mark slice-mark-grades" transform="translate(148 100)">
             <rect x="-7" y="-9" width="14" height="18" rx="1.5"/>
             <line x1="-3.5" y1="-4" x2="3.5" y2="-4"/>
@@ -84,14 +84,14 @@
             <line x1="-3.5" y1="4" x2="1.5" y2="4"/>
           </g>
         </g>
-        <!-- Constant-thickness radials to outer crust rim (r=82) so inside walls meet the rim cleanly -->
+        <!-- Radials stop at the inner crust edge; outer corners are sealed by each slice's crust band -->
         <g class="pie-cuts" aria-hidden="true">
-          <line x1="100" y1="100" x2="100" y2="18"/>
-          <line x1="100" y1="100" x2="171.01" y2="59"/>
-          <line x1="100" y1="100" x2="171.01" y2="141"/>
-          <line x1="100" y1="100" x2="100" y2="182"/>
-          <line x1="100" y1="100" x2="28.99" y2="141"/>
-          <line x1="100" y1="100" x2="28.99" y2="59"/>
+          <line x1="100" y1="100" x2="100" y2="38"/>
+          <line x1="100" y1="100" x2="155.24" y2="71.85"/>
+          <line x1="100" y1="100" x2="155.24" y2="128.15"/>
+          <line x1="100" y1="100" x2="100" y2="162"/>
+          <line x1="100" y1="100" x2="44.76" y2="128.15"/>
+          <line x1="100" y1="100" x2="44.76" y2="71.85"/>
         </g>
         <g id="slice-hit" tabindex="0" role="button" aria-label="Rockets" aria-describedby="home-tip">
           <path class="slice-hit" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>

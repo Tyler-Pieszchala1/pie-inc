@@ -49,6 +49,29 @@ g.pie-edge { pointer-events: none; }
   pointer-events: none;
 }
 .slice-hit { fill: transparent; cursor: pointer; }
+#slice-hit,
+#slice-grades-hit,
+.brand,
+.theme button {
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#slice-hit:focus,
+#slice-grades-hit:focus,
+.brand:focus,
+.theme button:focus {
+  outline: none;
+}
+#slice-hit:focus-visible,
+#slice-grades-hit:focus-visible {
+  outline: 2px solid var(--crust-edge);
+  outline-offset: 4px;
+}
+.brand:focus-visible,
+.theme button:focus-visible {
+  outline: 2px solid var(--crust-edge);
+  outline-offset: 3px;
+}
 .slice-mark-grades rect { fill: var(--on-hold); }
 .slice-mark-grades line { stroke: var(--on-hold-ink); stroke-width: 1.6; stroke-linecap: round; }
 /* Pie cut: fill + crust ride together along slice angle; black gap underneath */
@@ -58,8 +81,8 @@ g.pie-edge { pointer-events: none; }
 .pie-svg:has(#slice-hit:focus-visible) #slice-rockets {
   transform: translate(7px, -12px);
 }
-.pie-svg:has(#slice-hit:hover) #slice-rockets,
-.pie-svg:has(#slice-hit:focus-visible) #slice-rockets {
+.pie-svg:has(#slice-hit:hover) #slice-rockets .pie-ready,
+.pie-svg:has(#slice-hit:focus-visible) #slice-rockets .pie-ready {
   filter: drop-shadow(0 8px 12px color-mix(in srgb, var(--backdrop) 50%, transparent));
 }
 .pie-svg:has(#slice-grades-hit:hover) #slice-grades-tan,
@@ -68,8 +91,8 @@ g.pie-edge { pointer-events: none; }
 .pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades {
   transform: translate(12px, 0);
 }
-.pie-svg:has(#slice-grades-hit:hover) #slice-grades,
-.pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades {
+.pie-svg:has(#slice-grades-hit:hover) #slice-grades .pie-ready,
+.pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades .pie-ready {
   filter: drop-shadow(0 8px 12px color-mix(in srgb, var(--backdrop) 50%, transparent));
 }
 .home-tip {
