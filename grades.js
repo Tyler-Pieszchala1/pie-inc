@@ -74,12 +74,14 @@
                 prev.weightOverride == null || prev.weightOverride === ""
                   ? ""
                   : String(prev.weightOverride),
+              exempt: Boolean(prev.exempt),
             }
           : {
               id: uid(),
               name: defaultItemName(type, i),
               score: "",
               weightOverride: "",
+              exempt: false,
             }
       );
     }
@@ -252,18 +254,25 @@
 
   function itemCourseWeights(category) {
     const catWeight = Math.max(0, num(category.weight) || 0);
-    const items = category.items;
-    const overrides = items.map((item) => num(item.weightOverride));
+    const active = category.items.filter((item) => !item.exempt);
+    const overrides = active.map((item) => num(item.weightOverride));
     const overrideSum = overrides.reduce((sum, value) => sum + (value != null && value > 0 ? value : 0), 0);
-    const freeIndexes = items
-      .map((item, index) => ({ item, index, override: overrides[index] }))
-      .filter((entry) => entry.override == null || entry.override <= 0);
+    const freeCount = active.filter((_, index) => overrides[index] == null || overrides[index] <= 0).length;
     const leftover = Math.max(0, catWeight - overrideSum);
-    const equal = freeIndexes.length ? leftover / freeIndexes.length : 0;
-    return items.map((item, index) => {
-      const override = overrides[index];
-      const courseWeight = override != null && override > 0 ? override : equal;
-      return { item, courseWeight, overridden: override != null && override > 0 };
+    const equal = freeCount ? leftover / freeCount : 0;
+    const activeWeights = new Map(
+      active.map((item, index) => {
+        const override = overrides[index];
+        const courseWeight = override != null && override > 0 ? override : equal;
+        return [item.id, { courseWeight, overridden: override != null && override > 0 }];
+      })
+    );
+    return category.items.map((item) => {
+      if (item.exempt) {
+        return { item, courseWeight: 0, overridden: false, exempt: true };
+      }
+      const meta = activeWeights.get(item.id) || { courseWeight: 0, overridden: false };
+      return { item, courseWeight: meta.courseWeight, overridden: meta.overridden, exempt: false };
     });
   }
 
@@ -272,12 +281,16 @@
     const kept = [];
     const remaining = [];
     const dropped = [];
+    const exempted = [];
     let categoryWeightSum = 0;
 
     course.categories.forEach((category) => {
-      categoryWeightSum += Math.max(0, num(category.weight) || 0);
       const weighted = itemCourseWeights(category);
-      const scored = weighted
+      const activeWeighted = weighted.filter((entry) => !entry.exempt);
+      if (activeWeighted.some((entry) => entry.courseWeight > 0)) {
+        categoryWeightSum += Math.max(0, num(category.weight) || 0);
+      }
+      const scored = activeWeighted
         .map((entry) => ({ ...entry, score: num(entry.item.score) }))
         .filter((entry) => entry.score != null);
       const dropN = Math.max(0, Math.min(scored.length, Math.round(num(category.dropLowest) || 0)));
@@ -285,6 +298,13 @@
       const droppedIds = new Set(sorted.slice(0, dropN).map((entry) => entry.item.id));
 
       weighted.forEach((entry) => {
+        if (entry.exempt) {
+          exempted.push({
+            category: category.name,
+            name: entry.item.name,
+          });
+          return;
+        }
         const score = num(entry.item.score);
         if (droppedIds.has(entry.item.id)) {
           dropped.push({
@@ -333,6 +353,7 @@
       kept,
       remaining,
       dropped,
+      exempted,
       earned,
       doneWeight,
       remainWeight,
@@ -501,6 +522,7 @@
     activeCourse().categories.forEach((category) => {
       const weighted = itemCourseWeights(category);
       const scored = weighted
+        .filter((entry) => !entry.exempt)
         .map((entry) => ({ ...entry, score: num(entry.item.score) }))
         .filter((entry) => entry.score != null);
       const dropN = Math.max(0, Math.min(scored.length, Math.round(num(category.dropLowest) || 0)));
@@ -519,23 +541,32 @@
       const id = row.dataset.itemId;
       const scoreInput = row.querySelector('input[data-field="score"]');
       const weightInput = row.querySelector('input[data-field="weight"]');
+      const exemptBtn = row.querySelector("[data-exempt-toggle]");
       const tag = row.querySelector(".grade-item-tag");
+      const category = activeCourse().categories.find((cat) => cat.id === row.dataset.catId);
+      const item = category?.items.find((entry) => entry.id === id);
+      const exempt = Boolean(item?.exempt);
       const score = num(scoreInput?.value);
-      const dropped = dropMap.has(id);
+      const dropped = !exempt && dropMap.has(id);
       row.classList.toggle("is-dropped", dropped);
+      row.classList.toggle("is-exempt", exempt);
+      if (scoreInput) scoreInput.disabled = exempt;
+      if (weightInput) weightInput.disabled = exempt;
+      if (exemptBtn) {
+        exemptBtn.setAttribute("aria-pressed", exempt ? "true" : "false");
+        exemptBtn.textContent = exempt ? "Exempted" : "Exempt";
+      }
       if (tag) {
-        if (dropped) tag.textContent = "Dropped";
+        if (exempt) tag.textContent = "Exempt";
+        else if (dropped) tag.textContent = "Dropped";
         else if (score == null) tag.textContent = "Open";
         else tag.textContent = "In";
       }
-      if (weightInput && weightInput.dataset.equal === "1" && !weightInput.matches(":focus")) {
-        const category = activeCourse().categories.find((cat) => cat.id === row.dataset.catId);
+      if (!exempt && weightInput && weightInput.dataset.equal === "1" && !weightInput.matches(":focus")) {
         if (!category) return;
-        const entry = itemCourseWeights(category).find((item) => item.item.id === id);
+        const entry = itemCourseWeights(category).find((rowEntry) => rowEntry.item.id === id);
         if (entry) {
-          weightInput.placeholder = String(
-            Math.round(entry.courseWeight * 100) / 100
-          );
+          weightInput.placeholder = String(Math.round(entry.courseWeight * 100) / 100);
           weightInput.title = `Equal share ≈ ${formatGrade(entry.courseWeight)} of the course`;
         }
       }
@@ -572,7 +603,8 @@
       const cols = document.createElement("div");
       cols.className = "grades-item-cols";
       cols.setAttribute("aria-hidden", "true");
-      cols.innerHTML = "<span>Item</span><span>Score %</span><span>Weight % (course)</span><span></span>";
+      cols.innerHTML =
+        "<span>Item</span><span>Score %</span><span>Weight % (course)</span><span></span><span></span>";
 
       const list = document.createElement("div");
       list.className = "grades-items";
@@ -584,7 +616,8 @@
         row.className = "grade-item-row";
         row.dataset.itemId = item.id;
         row.dataset.catId = category.id;
-        if (dropMap.has(item.id)) row.classList.add("is-dropped");
+        if (item.exempt) row.classList.add("is-exempt");
+        else if (dropMap.has(item.id)) row.classList.add("is-dropped");
 
         const name = textInput(item.name, {
           "aria-label": `${category.name} item ${index + 1} name`,
@@ -601,10 +634,11 @@
           min: "0",
           max: "100",
           step: "0.01",
-          placeholder: "Open",
+          placeholder: item.exempt ? "Exempt" : "Open",
           "aria-label": `${category.name} item ${index + 1} score`,
           "data-field": "score",
         });
+        score.disabled = item.exempt;
         score.addEventListener("input", () => {
           item.score = score.value;
           save();
@@ -616,14 +650,17 @@
           min: "0",
           max: "100",
           step: "0.01",
-          placeholder: String(Math.round(entry.courseWeight * 100) / 100),
+          placeholder: item.exempt ? "—" : String(Math.round(entry.courseWeight * 100) / 100),
           "aria-label": `${category.name} item ${index + 1} course weight override`,
           "data-field": "weight",
         });
+        weight.disabled = item.exempt;
         weight.dataset.equal = entry.overridden ? "0" : "1";
-        weight.title = entry.overridden
-          ? "Custom course weight"
-          : `Equal share ≈ ${formatGrade(entry.courseWeight)} of the course`;
+        weight.title = item.exempt
+          ? "Exempt work is left out of the course total"
+          : entry.overridden
+            ? "Custom course weight"
+            : `Equal share ≈ ${formatGrade(entry.courseWeight)} of the course`;
         weight.addEventListener("input", () => {
           item.weightOverride = weight.value;
           weight.dataset.equal = num(weight.value) != null && num(weight.value) > 0 ? "0" : "1";
@@ -632,13 +669,34 @@
           refreshItemMarks();
         });
 
+        const exemptBtn = document.createElement("button");
+        exemptBtn.type = "button";
+        exemptBtn.className = "grade-exempt";
+        exemptBtn.dataset.exemptToggle = "1";
+        exemptBtn.setAttribute("aria-pressed", item.exempt ? "true" : "false");
+        exemptBtn.setAttribute(
+          "aria-label",
+          item.exempt
+            ? `Include ${item.name || "item"} in the grade again`
+            : `Exempt ${item.name || "item"} so it is not a 0 or 100`
+        );
+        exemptBtn.textContent = item.exempt ? "Exempted" : "Exempt";
+        exemptBtn.title = "Exempt leaves this out of the grade — not counted as 0% or 100%.";
+        exemptBtn.addEventListener("click", () => {
+          item.exempt = !item.exempt;
+          save();
+          compute();
+          renderScorePanels();
+        });
+
         const tag = document.createElement("span");
         tag.className = "grade-item-tag";
-        if (dropMap.has(item.id)) tag.textContent = "Dropped";
+        if (item.exempt) tag.textContent = "Exempt";
+        else if (dropMap.has(item.id)) tag.textContent = "Dropped";
         else if (num(item.score) == null) tag.textContent = "Open";
         else tag.textContent = "In";
 
-        row.append(name, score, weight, tag);
+        row.append(name, score, weight, exemptBtn, tag);
         list.append(row);
       });
 
@@ -649,12 +707,23 @@
 
   function compute() {
     const result = analyze();
-    const { current, doneWeight, remainWeight, needed, goal, remaining, categoryWeightSum, dropped } = result;
+    const {
+      current,
+      doneWeight,
+      remainWeight,
+      needed,
+      goal,
+      remaining,
+      categoryWeightSum,
+      dropped,
+      exempted,
+    } = result;
 
     const overrideWarnings = result.course.categories
       .map((category) => {
         const catWeight = Math.max(0, num(category.weight) || 0);
         const overrideSum = category.items.reduce((sum, item) => {
+          if (item.exempt) return sum;
           const value = num(item.weightOverride);
           return sum + (value != null && value > 0 ? value : 0);
         }, 0);
@@ -683,7 +752,10 @@
       const dropText = dropped.length
         ? ` Dropped ${dropped.length} low score${dropped.length === 1 ? "" : "s"}.`
         : "";
-      currentNote.textContent = `From ${formatGrade(doneWeight)} of the course scored so far.${dropText}`;
+      const exemptText = exempted.length
+        ? ` Exempted ${exempted.length} item${exempted.length === 1 ? "" : "s"}.`
+        : "";
+      currentNote.textContent = `From ${formatGrade(doneWeight)} of the course scored so far.${dropText}${exemptText}`;
     }
 
     neededEl.classList.remove("is-go", "is-hold");
