@@ -92,7 +92,7 @@
     return {
       id: partial?.id || uid(),
       type,
-      name: String(partial?.name || presetLabel(type)),
+        name: partial?.name != null ? String(partial.name) : presetLabel(type),
       weight: String(partial?.weight ?? "20"),
       dropLowest: String(partial?.dropLowest ?? "0"),
       count: String(count),
@@ -103,7 +103,7 @@
   function makeCourse(partial) {
     return {
       id: partial?.id || uid(),
-      name: String(partial?.name || "New course"),
+      name: partial?.name != null ? String(partial.name) : "New course",
       goal: String(partial?.goal ?? "90"),
       categories: Array.isArray(partial?.categories)
         ? partial.categories.map(makeCategory)
@@ -385,8 +385,12 @@
       option.selected = item.id === course.id;
       courseSelect.append(option);
     });
-    courseNameEl.value = course.name;
-    goalEl.value = course.goal;
+    if (document.activeElement !== courseNameEl) {
+      courseNameEl.value = course.name;
+    }
+    if (document.activeElement !== goalEl) {
+      goalEl.value = course.goal;
+    }
     courseRemove.disabled = state.courses.length <= 1;
   }
 
@@ -419,13 +423,13 @@
       const name = textInput(category.name, {
         "aria-label": `Category ${index + 1} name`,
         maxlength: "60",
+        placeholder: category.type === "custom" ? "Name this category" : "Category name",
       });
       name.addEventListener("input", () => {
         category.name = name.value;
         save();
-        renderCourses();
         const title = categoriesEl.querySelector(`[data-cat-title="${category.id}"]`);
-        if (title) title.textContent = category.name;
+        if (title) title.textContent = category.name || "Untitled";
         compute();
       });
 
@@ -746,10 +750,12 @@
   });
 
   courseAdd.addEventListener("click", () => {
-    const course = makeCourse({ name: `Course ${state.courses.length + 1}` });
+    const course = makeCourse({ name: "" });
     state.courses.push(course);
     state.activeCourseId = course.id;
     paint();
+    courseNameEl.focus();
+    courseNameEl.select();
   });
 
   courseRemove.addEventListener("click", () => {
@@ -760,9 +766,11 @@
   });
 
   courseNameEl.addEventListener("input", () => {
-    activeCourse().name = courseNameEl.value;
+    const course = activeCourse();
+    course.name = courseNameEl.value;
+    const option = courseSelect.selectedOptions[0];
+    if (option) option.textContent = course.name.trim() || "Untitled course";
     save();
-    renderCourses();
   });
 
   goalEl.addEventListener("input", () => {
@@ -772,8 +780,22 @@
   });
 
   catAdd.addEventListener("click", () => {
-    activeCourse().categories.push(makeCategory({ type: "custom", weight: "10", count: 3, dropLowest: "0" }));
+    const category = makeCategory({
+      type: "custom",
+      name: "",
+      weight: "10",
+      count: 3,
+      dropLowest: "0",
+    });
+    activeCourse().categories.push(category);
     paint();
+    const nameInput = setupEl.querySelector(
+      `.grades-setup-row:last-child input[aria-label="Category ${activeCourse().categories.length} name"]`
+    );
+    if (nameInput) {
+      nameInput.focus();
+      nameInput.select();
+    }
   });
 
   paint();
