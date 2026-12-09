@@ -1123,7 +1123,7 @@
     neededEyebrow.textContent = "Your course grade would be";
     if (figure == null || filled === 0) {
       neededEl.textContent = "—";
-      neededNote.textContent = "Type what-if scores on the open items above.";
+      neededNote.textContent = "Type what-if scores on the open items below.";
       remainingEl.hidden = true;
       return;
     }
