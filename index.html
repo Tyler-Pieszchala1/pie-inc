@@ -311,21 +311,13 @@
             <button class="segment" type="button" role="tab" data-goal-direction="item" aria-pressed="false" aria-selected="false">If I score this on…</button>
           </div>
           <div class="grades-final-fields" id="grades-course-fields">
-            <label>
-              <span>On which item</span>
-              <select id="grades-solve-for"></select>
-            </label>
             <label id="grades-goal-wrap">
               <span>Course grade I want %</span>
               <input id="grades-goal" type="number" inputmode="decimal" min="0" max="100" step="0.01" value="90">
             </label>
-            <label id="grades-assume-wrap">
-              <span>Assume on other open %</span>
-              <input id="grades-assume-other" type="number" inputmode="decimal" min="0" max="100" step="0.01" placeholder="Current avg">
-            </label>
           </div>
           <div id="grades-whatif" class="grades-whatif" hidden>
-            <p class="grades-hint">Open work with no grade yet — type what-if scores here. The course grade updates as you go.</p>
+            <p class="grades-hint" id="grades-whatif-hint">Open work with no grade yet — type scores here.</p>
             <div id="grades-whatif-list" class="grades-whatif-list"></div>
           </div>
           <p class="eyebrow" id="grades-needed-eyebrow">You need on that item</p>

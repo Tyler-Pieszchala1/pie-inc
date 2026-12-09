@@ -260,17 +260,21 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 #grades-needed-eyebrow { margin: 0.85rem 0 0; }
 #grades-needed-check { color: var(--ink); }
 .grades-final { display: flex; flex-direction: column; }
-.grades-whatif { margin-top: 0.85rem; }
+.grades-final > h2 { order: 0; }
+.grades-direction { order: 1; }
+#grades-course-fields { order: 2; }
+#grades-needed-eyebrow { order: 3; margin-top: 0.75rem; }
+#grades-needed { order: 4; }
+#grades-needed-note { order: 5; }
+#grades-needed-check { order: 6; }
+.grades-whatif { order: 7; margin-top: 0.65rem; }
+#grades-remaining { order: 8; }
 .grades-whatif-list { display: grid; gap: 0.55rem; margin-top: 0.55rem; max-height: min(22rem, 48vh); overflow: auto; padding-right: 0.15rem; }
 .grades-whatif-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(7rem, 0.9fr); gap: 0.55rem; align-items: center; padding: 0.55rem 0; border-bottom: 1px solid var(--line); }
+.grades-whatif-row.is-solve .grades-whatif-label span { color: var(--amber); }
 .grades-whatif-label { display: grid; gap: 0.15rem; min-width: 0; }
 .grades-whatif-label strong { font-weight: 500; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.95rem; }
 .grades-whatif-label span { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.78rem; }
-html[data-grade-goal-direction="item"] #grades-needed-eyebrow { order: 3; margin-top: 0.75rem; }
-html[data-grade-goal-direction="item"] #grades-needed { order: 4; }
-html[data-grade-goal-direction="item"] #grades-needed-note { order: 5; }
-html[data-grade-goal-direction="item"] #grades-needed-check { order: 6; }
-html[data-grade-goal-direction="item"] .grades-whatif { order: 7; margin-top: 0.65rem; }
 @media (max-width: 760px) {
   .grades-whatif-row { grid-template-columns: 1fr; }
 }
