@@ -1,5 +1,5 @@
-html[data-theme="dark"] { color-scheme: dark; --bg: #121417; --glow: #242b33; --ink: #F3F5F7; --muted: #C5CDD6; --line: rgba(197, 205, 214, 0.22); --card: #1b2026; --panel: #1e242b; --amber: #D4A14A; --accent: #FF8A1F; --gold: #D4A14A; --go: #8fceae; --hold: #C81E3A; --mark: #C5CDD6; --hover: rgba(243, 245, 247, 0.06); --backdrop: rgba(8, 10, 12, 0.72); }
-html[data-theme="light"] { color-scheme: light; --bg: #F3F5F7; --glow: #ffffff; --ink: #121417; --muted: #4a5360; --line: rgba(18, 20, 23, 0.14); --card: #ffffff; --panel: #ffffff; --amber: #8d5e12; --accent: #FF8A1F; --gold: #D4A14A; --go: #1c7a45; --hold: #C81E3A; --mark: #121417; --hover: rgba(18, 20, 23, 0.05); --backdrop: rgba(18, 20, 23, 0.4); }
+html[data-theme="dark"] { color-scheme: dark; --bg: #121417; --glow: #242b33; --ink: #F3F5F7; --muted: #C5CDD6; --line: rgba(197, 205, 214, 0.22); --card: #1b2026; --panel: #1e242b; --amber: #D4A14A; --accent: #FF8A1F; --gold: #D4A14A; --crust-edge: #8d5e12; --go: #8fceae; --hold: #C81E3A; --on-hold: #F3F5F7; --on-hold-ink: #121417; --on-accent: #121417; --mark: #C5CDD6; --hover: rgba(243, 245, 247, 0.06); --backdrop: rgba(8, 10, 12, 0.72); }
+html[data-theme="light"] { color-scheme: light; --bg: #F3F5F7; --glow: #ffffff; --ink: #121417; --muted: #4a5360; --line: rgba(18, 20, 23, 0.14); --card: #ffffff; --panel: #ffffff; --amber: #8d5e12; --accent: #FF8A1F; --gold: #D4A14A; --crust-edge: #8d5e12; --go: #1c7a45; --hold: #C81E3A; --on-hold: #F3F5F7; --on-hold-ink: #121417; --on-accent: #121417; --mark: #121417; --hover: rgba(18, 20, 23, 0.05); --backdrop: rgba(18, 20, 23, 0.4); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { background: var(--bg); }
@@ -33,15 +33,15 @@ html[data-room="home"] #status-line, html[data-room="grades"] #status-line { vis
 .pie-base { fill: var(--gold); }
 .pie-ready { fill: var(--hold); }
 .pie-cuts { stroke: var(--bg); stroke-width: 3; pointer-events: none; }
-.pie-edge { fill: none; stroke: #8d5e12; stroke-width: 8; }
+.pie-edge { fill: none; stroke: var(--crust-edge); stroke-width: 8; }
 g.pie-edge { pointer-events: none; }
 .slice-mark { pointer-events: none; }
-.slice-mark path { fill: #F3F5F7; }
-.slice-window { fill: #121417; }
+.slice-mark path { fill: var(--on-hold); }
+.slice-window { fill: var(--on-hold-ink); }
 #slice-tan, #slice-rockets, #slice-grades-tan, #slice-grades { transform-box: view-box; transform-origin: 100px 100px; transition: transform 0.18s ease; pointer-events: none; }
 .slice-hit { fill: transparent; cursor: pointer; }
-.slice-mark-grades rect { fill: #F3F5F7; }
-.slice-mark-grades line { stroke: #121417; stroke-width: 1.6; stroke-linecap: round; }
+.slice-mark-grades rect { fill: var(--on-hold); }
+.slice-mark-grades line { stroke: var(--on-hold-ink); stroke-width: 1.6; stroke-linecap: round; }
 .pie-svg:has(#slice-hit:hover) #slice-tan, .pie-svg:has(#slice-hit:focus-visible) #slice-tan { transform: translate(6px, -10px); }
 .pie-svg:has(#slice-hit:hover) #slice-rockets, .pie-svg:has(#slice-hit:focus-visible) #slice-rockets { transform: translate(16px, -28px); }
 .pie-svg:has(#slice-grades-hit:hover) #slice-grades-tan, .pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades-tan { transform: translate(8px, 0); }
@@ -85,7 +85,7 @@ h1 { margin: 0.45rem 0px 0px; max-width: 11ch; font-size: clamp(2.7rem, 6vw, 4.8
 .hero-actions { margin-top: 1.1rem; }
 .detail-links { margin-top: 1rem; }
 .watch, .details { display: inline-block; border-radius: 999px; padding: 0.7rem 1rem; font-size: 0.92rem; font-weight: 600; text-decoration: none; cursor: pointer; }
-.watch { border: 0px; background: var(--accent); color: #121417; }
+.watch { border: 0px; background: var(--accent); color: var(--on-accent); }
 .details { border: 1px solid var(--line); background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; }
 .watch:hover { transform: translateY(-1px); }
 .count-note, .mission-note { margin: 0.8rem 0px 0.35rem; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; }
