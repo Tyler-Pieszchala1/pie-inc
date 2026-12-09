@@ -54,18 +54,18 @@
           <path d="M 32.45 139 A 78 78 0 0 1 32.45 61"/>
           <path d="M 32.45 61 A 78 78 0 0 1 100 22"/>
         </g>
-        <!-- Static gold under both ready wedges so the inset gap stays crust-colored -->
+        <!-- Gold under ready sector; inset reds leave a crust band with dual strokes (no red peeking) -->
         <path class="pie-base" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 139 Z"/>
-        <path class="pie-edge" d="M 165.78 58.09 A 78 78 0 0 1 169.19 63.98"/>
+        <path class="pie-edge" d="M 166 58.44 A 78 78 0 0 1 169 63.62"/>
         <g id="slice-tan">
-          <path class="pie-base" d="M 100 100 L 100 22 A 78 78 0 0 1 165.78 58.09 Z"/>
+          <path class="pie-base" d="M 100 100 L 100 22 A 78 78 0 0 1 166 58.44 Z"/>
         </g>
         <g id="slice-grades-tan">
-          <path class="pie-base" d="M 100 100 L 169.19 63.98 A 78 78 0 0 1 167.55 139 Z"/>
+          <path class="pie-base" d="M 100 100 L 169 63.62 A 78 78 0 0 1 167.55 139 Z"/>
         </g>
         <g id="slice-rockets">
-          <path class="pie-ready" d="M 100 100 L 100 22 A 78 78 0 0 1 165.78 58.09 Z"/>
-          <path class="pie-edge" d="M 100 22 A 78 78 0 0 1 165.78 58.09"/>
+          <path class="pie-ready" d="M 100 100 L 100 22 A 78 78 0 0 1 166 58.44 Z"/>
+          <path class="pie-edge" d="M 100 22 A 78 78 0 0 1 166 58.44"/>
           <g class="slice-mark" transform="translate(121.5 63) rotate(30)">
             <path d="M 0 -11 C 4.2 -6 5.2 -2 5.2 3 L 5.2 6.5 L -5.2 6.5 L -5.2 3 C -5.2 -2 -4.2 -6 0 -11 Z"/>
             <path d="M -5.2 2 L -10.5 8.5 L -5.2 6 Z"/>
@@ -74,14 +74,20 @@
           </g>
         </g>
         <g id="slice-grades">
-          <path class="pie-ready" d="M 100 100 L 169.19 63.98 A 78 78 0 0 1 167.55 139 Z"/>
-          <path class="pie-edge" d="M 169.19 63.98 A 78 78 0 0 1 167.55 139"/>
+          <path class="pie-ready" d="M 100 100 L 169 63.62 A 78 78 0 0 1 167.55 139 Z"/>
+          <path class="pie-edge" d="M 169 63.62 A 78 78 0 0 1 167.55 139"/>
           <g class="slice-mark slice-mark-grades" transform="translate(148 100)">
             <rect x="-7" y="-9" width="14" height="18" rx="1.5"/>
             <line x1="-3.5" y1="-4" x2="3.5" y2="-4"/>
             <line x1="-3.5" y1="0" x2="3.5" y2="0"/>
             <line x1="-3.5" y1="4" x2="1.5" y2="4"/>
           </g>
+        </g>
+        <!-- Continuous gold/tan bridge + soft dual crust strokes; covers any red antialias -->
+        <g class="pie-ready-seam" aria-hidden="true">
+          <path class="pie-ready-seam-fill" d="M 100 100 L 166 58.44 A 78 78 0 0 1 169 63.62 Z"/>
+          <line class="pie-ready-seam-stroke" x1="100" y1="100" x2="162.62" y2="60.57"/>
+          <line class="pie-ready-seam-stroke" x1="100" y1="100" x2="165.46" y2="65.49"/>
         </g>
         <g class="pie-cuts" aria-hidden="true">
           <line x1="100" y1="100" x2="100" y2="26"/>
