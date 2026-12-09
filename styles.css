@@ -265,7 +265,7 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 #grades-needed-check { order: 5; }
 .grades-whatif { order: 6; margin-top: 0.65rem; }
 #grades-remaining { order: 7; }
-.grades-whatif-list { display: grid; gap: 0.55rem; margin-top: 0.55rem; max-height: min(22rem, 48vh); overflow: auto; padding-right: 0.15rem; }
+.grades-whatif-list { display: grid; gap: 0.55rem; margin-top: 0.55rem; max-height: min(28rem, 58vh); overflow: auto; padding-right: 0.15rem; }
 .grades-whatif-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(7rem, 0.9fr); gap: 0.55rem; align-items: center; padding: 0.55rem 0; border-bottom: 1px solid var(--line); }
 .grades-whatif-row.is-solve .grades-whatif-label span { color: var(--amber); }
 .grades-whatif-label { display: grid; gap: 0.15rem; min-width: 0; }
