@@ -1827,22 +1827,52 @@ function showRoom(room) {
 }
 
 const homeNote = document.querySelector("#home-note");
+const homeTip = document.querySelector("#home-tip");
+const homePieWrap = document.querySelector(".home-pie-wrap");
 const homeNoteRest = homeNote.textContent;
 const rocketsNote = "Launch times, the rocket, and how the flight is going.";
 const gradesNote = "Scores, weights, and what you need on the final.";
+const tipLabels = { rockets: "Rockets", grades: "Grades" };
 let sliceHint = "";
 
-function showSliceNote(kind) {
+function placeHomeTip(clientX, clientY) {
+  if (!homeTip || !homePieWrap || !sliceHint) return;
+  const box = homePieWrap.getBoundingClientRect();
+  homeTip.style.left = `${clientX - box.left}px`;
+  homeTip.style.top = `${clientY - box.top}px`;
+}
+
+function showSliceNote(kind, point) {
   sliceHint = kind || "";
   if (sliceHint === "rockets") homeNote.textContent = rocketsNote;
   else if (sliceHint === "grades") homeNote.textContent = gradesNote;
   else homeNote.textContent = homeNoteRest;
+
+  if (!homeTip) return;
+  if (!sliceHint) {
+    homeTip.classList.remove("is-on");
+    homeTip.hidden = true;
+    homeTip.removeAttribute("data-kind");
+    return;
+  }
+  homeTip.textContent = tipLabels[sliceHint] || tipLabels.rockets;
+  homeTip.dataset.kind = sliceHint;
+  homeTip.hidden = false;
+  homeTip.classList.add("is-on");
+  if (point) placeHomeTip(point.clientX, point.clientY);
 }
 
 function bindSlice(el, room, kind) {
-  el.addEventListener("mouseenter", () => showSliceNote(kind));
-  el.addEventListener("mouseleave", () => showSliceNote(""));
-  el.addEventListener("focus", () => showSliceNote(kind));
+  el.addEventListener("pointerenter", (event) => showSliceNote(kind, event));
+  el.addEventListener("pointermove", (event) => {
+    if (sliceHint !== kind) showSliceNote(kind, event);
+    else placeHomeTip(event.clientX, event.clientY);
+  });
+  el.addEventListener("pointerleave", () => showSliceNote(""));
+  el.addEventListener("focus", () => {
+    const box = el.getBoundingClientRect();
+    showSliceNote(kind, { clientX: box.left + box.width * 0.7, clientY: box.top + box.height * 0.35 });
+  });
   el.addEventListener("blur", () => showSliceNote(""));
   el.addEventListener("click", () => showRoom(room));
   el.addEventListener("keydown", (event) => {
