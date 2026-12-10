@@ -6,7 +6,12 @@ from __future__ import annotations
 import argparse
 import sys
 
-from launch_cache import LAUNCHES_JSON, refresh_launches_file
+from launch_cache import (
+    FULL_REFRESH_SECONDS,
+    LAUNCHES_JSON,
+    refresh_launches_file,
+    should_refresh_hybrid,
+)
 
 
 def main(argv=None):
@@ -17,7 +22,23 @@ def main(argv=None):
         default=str(LAUNCHES_JSON),
         help="Path to write launches.json (default: repo launches.json)",
     )
+    parser.add_argument(
+        "--hybrid",
+        action="store_true",
+        help=(
+            "Skip Launch Library unless the file is ~20 minutes old or any launch "
+            "is inside T-20 / in flight (for the frequent CI checker)."
+        ),
+    )
     args = parser.parse_args(argv)
+
+    if args.hybrid:
+        should, reason = should_refresh_hybrid(args.output, FULL_REFRESH_SECONDS)
+        if not should:
+            print(f"skip refresh ({reason})")
+            return 0
+        print(f"refreshing ({reason})")
+
     try:
         payload = refresh_launches_file(args.output)
     except Exception as error:  # noqa: BLE001 - CLI should print any upstream failure

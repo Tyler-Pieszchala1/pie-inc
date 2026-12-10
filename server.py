@@ -24,12 +24,14 @@ except ImportError:
 from launch_cache import (
     LAUNCHES_JSON,
     build_payload,
+    has_hot_launch,
     read_launches_file,
     write_launches_file,
 )
 
 ROOT = Path(__file__).resolve().parent
 CACHE_SECONDS = 600
+HOT_CACHE_SECONDS = 60
 cache = {"at": 0.0, "payload": None, "retry_at": 0.0}
 fetch_lock = threading.Lock()
 PAGES = ("index.html", "boot.js", "script.js", "grades.js", "styles.css")
@@ -181,9 +183,16 @@ def start_refresh():
     threading.Thread(target=run, daemon=True).start()
 
 
+def cache_ttl_seconds(payload):
+    if payload and has_hot_launch(payload.get("launches") or []):
+        return HOT_CACHE_SECONDS
+    return CACHE_SECONDS
+
+
 def load_launches_locked():
     now = time.time()
-    if cache["payload"] is not None and now - cache["at"] < CACHE_SECONDS and not cache["payload"].get("stale"):
+    ttl = cache_ttl_seconds(cache["payload"])
+    if cache["payload"] is not None and now - cache["at"] < ttl and not cache["payload"].get("stale"):
         return cache["payload"]
     saved = stored_list()
     if saved is not None:

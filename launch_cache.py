@@ -11,6 +11,7 @@ import json
 import ssl
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -25,6 +26,10 @@ LAUNCHES_JSON = ROOT / "launches.json"
 UPCOMING_API = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=normal"
 PREVIOUS_API = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode=normal"
 USER_AGENT = "pie-inc-launch-cache"
+# Full list cadence vs faster status refresh inside T-20 / in flight.
+FULL_REFRESH_SECONDS = 20 * 60
+HOT_WINDOW_SECONDS = 20 * 60
+HOT_GRACE_SECONDS = 60
 
 
 def https_url(value):
@@ -272,6 +277,72 @@ def write_launches_file(payload, path=None):
     text = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
     target.write_text(text + "\n", encoding="utf-8")
     return body
+
+
+def parse_net_ms(value):
+    if not value or not isinstance(value, str):
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        return int(datetime.fromisoformat(text).timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def is_hot_launch(launch, now_ms=None):
+    """True when a launch is inside T-20 or currently in flight."""
+    if not isinstance(launch, dict):
+        return False
+    status = str(launch.get("status") or "").lower()
+    if "in flight" in status:
+        return True
+    net_ms = parse_net_ms(launch.get("net"))
+    if net_ms is None:
+        return False
+    now = int(now_ms if now_ms is not None else time.time() * 1000)
+    delta_ms = net_ms - now
+    if delta_ms > HOT_WINDOW_SECONDS * 1000:
+        return False
+    if delta_ms < -HOT_GRACE_SECONDS * 1000:
+        # Well past NET and not in-flight: leave it to the regular cadence.
+        return False
+    if launch.get("group") == "past" and "in flight" not in status:
+        return False
+    return True
+
+
+def has_hot_launch(launches, now_ms=None):
+    now = int(now_ms if now_ms is not None else time.time() * 1000)
+    for launch in launches or []:
+        if is_hot_launch(launch, now_ms=now):
+            return True
+    return False
+
+
+def should_refresh_hybrid(path=None, full_every_seconds=FULL_REFRESH_SECONDS):
+    """Decide whether CI should hit Launch Library right now.
+
+    Baseline: refresh about every 20 minutes.
+    Hot: refresh whenever any launch is inside T-20 or in flight (checked every
+    few minutes by the workflow cron).
+    """
+    existing = read_launches_file(path)
+    if existing is None:
+        return True, "missing"
+    launches = existing.get("launches") or []
+    if has_hot_launch(launches):
+        return True, "hot"
+    at = existing.get("at")
+    try:
+        at_ms = int(at)
+    except (TypeError, ValueError):
+        return True, "bad-at"
+    age_seconds = (time.time() * 1000 - at_ms) / 1000
+    if age_seconds < 0 or age_seconds >= full_every_seconds:
+        return True, "schedule"
+    return False, f"skip age={age_seconds:.0f}s"
 
 
 def refresh_launches_file(path=None):

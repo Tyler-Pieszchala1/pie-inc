@@ -27,10 +27,17 @@ python3 -m pip install certifi
 
 ## Launch list cache
 
-Live Rockets reads a shared `launches.json` (refreshed about every 20 minutes by GitHub Actions from [Launch Library 2](https://thespacedevs.com/)). Browsers only call Launch Library directly if that shared file is missing. Locally, `python3 server.py` still serves `/api/launches` and will refresh `launches.json` as it fetches.
+Live Rockets reads a shared `launches.json` refreshed from [Launch Library 2](https://thespacedevs.com/) on a hybrid schedule:
+
+- About every **20 minutes** for the full list
+- Every **5 minutes** while any launch is inside **T−20** or **In flight** (so scrubs/aborts land in the shared file sooner)
+- Open Rockets tabs re-read that shared file every **60 seconds** during those hot windows
+
+Browsers only call Launch Library directly if the shared file is missing. Locally, `python3 server.py` still serves `/api/launches` (60s cache while hot) and updates `launches.json` as it fetches.
 
 ```bash
 python3 refresh_launches.py
+python3 refresh_launches.py --hybrid
 ```
 
 ## Tech

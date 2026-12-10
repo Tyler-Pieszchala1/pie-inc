@@ -2,8 +2,9 @@ name: Refresh launch cache
 
 on:
   schedule:
-    # Launch Library stays the upstream source; browsers read this shared JSON.
-    - cron: "*/20 * * * *"
+    # Check every 5 minutes. Hybrid mode only hits Launch Library about every
+    # 20 minutes normally, or every check while any launch is inside T-20 / in flight.
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -21,8 +22,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Refresh launches.json
-        run: python3 refresh_launches.py
+      - name: Refresh launches.json (hybrid)
+        run: python3 refresh_launches.py --hybrid
 
       - name: Commit if changed
         run: |

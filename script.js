@@ -123,6 +123,18 @@ function phaseOf(launch) {
   return "past";
 }
 
+function isHotLaunch(launch) {
+  if (!launch) return false;
+  if (phaseOf(launch) === "inflight") return true;
+  if (phaseOf(launch) !== "upcoming" || !launch.net) return false;
+  const delta = new Date(launch.net).getTime() - Date.now();
+  return delta <= HOT_WINDOW_MS && delta >= -60 * 1000;
+}
+
+function hasHotLaunch(list) {
+  return (list || launches).some((launch) => isHotLaunch(launch));
+}
+
 function catalog() {
   return launches.filter((launch) => phaseOf(launch) === view);
 }
@@ -1933,11 +1945,16 @@ const LAUNCH_FRESH_MS = 90 * 1000;
 const SHARED_FRESH_MS = 25 * 60 * 1000;
 const SHARED_MAX_MS = 3 * 60 * 60 * 1000;
 const LAUNCH_CACHE_MS = 30 * 60 * 1000;
+const HOT_WINDOW_MS = 20 * 60 * 1000;
+// Open Rockets tabs re-read the shared JSON this often while T-20 / in flight.
+const HOT_POLL_MS = 60 * 1000;
 const REFRESH_DELAYS_MS = [2500, 6000, 15000, 30000, 60000];
 let proxyMissing = false;
 let sharedMissing = false;
 let refreshTimer = 0;
 let refreshAttempt = 0;
+let hotPollTimer = 0;
+let hotPollInFlight = false;
 
 function httpsUrl(value) {
   if (typeof value === "string" && value.startsWith("https://")) return value;
@@ -2125,6 +2142,33 @@ function clearRefreshTimer() {
   }
 }
 
+function clearHotPollTimer() {
+  if (hotPollTimer) {
+    window.clearTimeout(hotPollTimer);
+    hotPollTimer = 0;
+  }
+}
+
+function scheduleHotStatusPoll() {
+  clearHotPollTimer();
+  if (!hasHotLaunch()) return;
+  hotPollTimer = window.setTimeout(async () => {
+    hotPollTimer = 0;
+    if (hotPollInFlight) {
+      scheduleHotStatusPoll();
+      return;
+    }
+    hotPollInFlight = true;
+    try {
+      // Re-read shared JSON / local API so scrubs and aborts show without a full LL fan-out.
+      await load(0, true);
+    } finally {
+      hotPollInFlight = false;
+      scheduleHotStatusPoll();
+    }
+  }, HOT_POLL_MS);
+}
+
 async function fetchLaunchLibraryJson(url) {
   const response = await fetch(url);
   if (response.status === 429) {
@@ -2294,6 +2338,8 @@ function applyLaunchData(data, quiet, options) {
   } else {
     clearRefreshTimer();
   }
+  // Near liftoff / in flight: keep checking the shared cache on a short timer.
+  scheduleHotStatusPoll();
 }
 
 function scheduleRetry(attempt, retryAfter, message) {
