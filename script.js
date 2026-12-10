@@ -1925,7 +1925,7 @@ applyViewChrome();
 const LL_UPCOMING = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=normal";
 const LL_PREVIOUS = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode=normal";
 const LL_LAUNCH = "https://ll.thespacedevs.com/2.2.0/launch/";
-const LAUNCH_CACHE_KEY = "pie-launch-cache-v2";
+const LAUNCH_CACHE_KEY = "pie-launch-cache-v3";
 const LAUNCH_FRESH_MS = 90 * 1000;
 const LAUNCH_CACHE_MS = 30 * 60 * 1000;
 const REFRESH_DELAYS_MS = [2500, 6000, 15000, 30000, 60000];
@@ -2083,12 +2083,14 @@ function readLaunchCache() {
     if (!saved || !Array.isArray(saved.launches) || !saved.at) return null;
     const age = Date.now() - saved.at;
     if (age > LAUNCH_CACHE_MS || age < 0) return null;
+    const pastError = Boolean(saved.pastError);
     return {
       launches: saved.launches,
-      pastError: Boolean(saved.pastError),
+      pastError,
       at: saved.at,
       age,
-      stale: age >= LAUNCH_FRESH_MS,
+      // Incomplete past lists must not count as fresh or Past stays near-empty.
+      stale: pastError || age >= LAUNCH_FRESH_MS,
     };
   } catch (problem) {
     return null;
@@ -2136,7 +2138,7 @@ async function fetchLaunchLibraryJson(url) {
 }
 
 function packLaunchResults(upcoming, past, pastError) {
-  const seen = new Set();
+  const indexByKey = new Map();
   const list = [];
   for (const [group, payload] of [
     ["upcoming", upcoming],
@@ -2144,24 +2146,44 @@ function packLaunchResults(upcoming, past, pastError) {
   ]) {
     for (const launch of (payload && payload.results) || []) {
       const key = launch.id || `${launch.name}-${launch.net}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      if (indexByKey.has(key)) {
+        if (group === "past") list[indexByKey.get(key)].group = "past";
+        continue;
+      }
       const item = slimLaunch(launch);
       item.group = group;
+      indexByKey.set(key, list.length);
       list.push(item);
     }
   }
-  return { launches: list, pastError: Boolean(pastError), stale: false };
+  return { launches: list, pastError: Boolean(pastError), stale: Boolean(pastError) };
+}
+
+async function fetchPreviousLaunches() {
+  try {
+    return await fetchLaunchLibraryJson(LL_PREVIOUS);
+  } catch (firstError) {
+    // Previous is often colder/slower than upcoming; one retry recovers most misses.
+    await new Promise((resolve) => window.setTimeout(resolve, 600));
+    return fetchLaunchLibraryJson(LL_PREVIOUS);
+  }
 }
 
 async function loadLaunchesDirect() {
   const upcomingResult = await Promise.allSettled([
     fetchLaunchLibraryJson(LL_UPCOMING),
-    fetchLaunchLibraryJson(LL_PREVIOUS),
+    fetchPreviousLaunches(),
   ]);
   const upcoming = upcomingResult[0];
-  const past = upcomingResult[1];
+  let past = upcomingResult[1];
   if (upcoming.status !== "fulfilled") throw upcoming.reason;
+  if (past.status !== "fulfilled") {
+    try {
+      past = { status: "fulfilled", value: await fetchPreviousLaunches() };
+    } catch (problem) {
+      past = { status: "rejected", reason: problem };
+    }
+  }
   const pastError = past.status !== "fulfilled";
   const data = packLaunchResults(upcoming.value, pastError ? null : past.value, pastError);
   writeLaunchCache(data);
@@ -2249,7 +2271,8 @@ async function load(attempt, quiet) {
         true,
         { skipRefresh: cached.stale }
       );
-      // Fresh cache: show immediately and skip a network round-trip.
+      // Fresh complete cache: show immediately and skip a network round-trip.
+      // If pastError is set, cache is marked stale and we fall through to refetch.
       if (!cached.stale) return;
     }
   }
