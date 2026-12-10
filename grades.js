@@ -175,7 +175,7 @@
 
   function blankState() {
     const course = makeCourse({
-      name: "Calculus I",
+      name: "Default Class",
       goal: "90",
       categories: [
         makeCategory({
