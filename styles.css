@@ -140,7 +140,7 @@ g.pie-edge { pointer-events: none; }
 .pill { display: inline-block; width: fit-content; margin: 0px; padding: 0.25rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; color: var(--amber); font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; }
 .pill.go { color: var(--go); }
 .pill.hold { color: var(--hold); }
-h1 { margin: 0.45rem 0px 0px; max-width: 11ch; font-size: clamp(2.7rem, 6vw, 4.8rem); font-weight: 500; letter-spacing: -0.045em; line-height: 0.92; }
+h1 { margin: 0.45rem 0px 0px; max-width: 11ch; font-size: clamp(2.7rem, 6vw, 4.8rem); font-weight: 500; letter-spacing: -0.045em; line-height: 1.08; }
 .meta, .when, .desc { max-width: 38rem; }
 .meta { margin: 1rem 0px 0px; color: var(--muted); font-size: 0.95rem; }
 .vehicle { margin: 0.55rem 0px 0px; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 1rem; letter-spacing: 0.02em; }
@@ -198,7 +198,7 @@ dialog::backdrop { background: var(--backdrop); }
 .detail-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem 1rem; }
 .close { border: 0px; background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; }
 #detail-status { margin-top: 0.15rem; }
-#detail-title { margin: 0.4rem 0px 0.7rem; max-width: 18ch; font-size: clamp(2rem, 4vw, 3.2rem); font-weight: 500; letter-spacing: -0.04em; line-height: 0.95; }
+#detail-title { margin: 0.4rem 0px 0.7rem; max-width: 18ch; font-size: clamp(2rem, 4vw, 3.2rem); font-weight: 500; letter-spacing: -0.04em; line-height: 1.08; }
 #detail-until { margin: 0.3rem 0px 0px; color: var(--amber); }
 .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem; margin-top: 1.3rem; }
 .detail-grid h3 { margin: 0px; font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
