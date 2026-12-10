@@ -1,0 +1,38 @@
+name: Refresh launch cache
+
+on:
+  schedule:
+    # Check every 5 minutes. Hybrid mode only hits Launch Library about every
+    # 20 minutes normally, or every check while any launch is inside T-20 / in flight.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Refresh launches.json (hybrid)
+        run: python3 refresh_launches.py --hybrid
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- launches.json; then
+            echo "launches.json unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add launches.json
+          git commit -m "chore: refresh shared launch cache"
+          git push

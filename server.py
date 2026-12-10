@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Serve the site and a small cached copy of upcoming and recent launches.
 
-Browsers can call Launch Library directly (CORS allows it), but this local
-server still proxies and caches the list so refreshes stay light. Hosted
-static builds fall back to the browser fetch in script.js.
+Local /api/launches stays the fast path on this machine. Hosted static builds
+prefer the scheduled launches.json (and a GitHub raw mirror), with Launch
+Library only as a browser backup.
 """
 
 import json
@@ -21,10 +21,17 @@ try:
 except ImportError:
     certifi = None
 
+from launch_cache import (
+    LAUNCHES_JSON,
+    build_payload,
+    has_hot_launch,
+    read_launches_file,
+    write_launches_file,
+)
+
 ROOT = Path(__file__).resolve().parent
-UPCOMING_API = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=detailed"
-PREVIOUS_API = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode=detailed"
 CACHE_SECONDS = 600
+HOT_CACHE_SECONDS = 60
 cache = {"at": 0.0, "payload": None, "retry_at": 0.0}
 fetch_lock = threading.Lock()
 PAGES = ("index.html", "boot.js", "script.js", "grades.js", "styles.css")
@@ -36,6 +43,7 @@ PAGE_TYPES = {
     "styles.css": "text/css; charset=utf-8",
     "favicon.ico": "image/x-icon",
     "apple-touch-icon.png": "image/png",
+    "launches.json": "application/json; charset=utf-8",
 }
 ALLOWED_STATIC = frozenset(PAGE_TYPES)
 static_files = {}
@@ -53,7 +61,7 @@ SECURITY_HEADERS = (
      "img-src 'self' data: https:; "
      "style-src 'self'; "
      "script-src 'self'; "
-     "connect-src 'self' https://ll.thespacedevs.com; "
+     "connect-src 'self' https://ll.thespacedevs.com https://raw.githubusercontent.com; "
      "frame-ancestors 'none'; "
      "base-uri 'self'; "
      "form-action 'self'"),
@@ -68,9 +76,6 @@ class LaunchListError(Exception):
     def __init__(self, retry_after):
         super().__init__("launch list is waiting")
         self.retry_after = max(1, int(retry_after))
-
-
-SAVED_LIST = Path("/tmp/first-site-launch-cache.json")
 
 
 def note_failure(error):
@@ -96,13 +101,13 @@ def note_failure(error):
 def stored_list():
     if cache["payload"] is not None:
         return cache["payload"]
-    try:
-        data = json.loads(SAVED_LIST.read_text())
-    except (OSError, json.JSONDecodeError):
+    data = read_launches_file(LAUNCHES_JSON)
+    if data is None:
         return None
-    if not isinstance(data, dict) or not data.get("launches"):
-        return None
-    data.pop("stale", None)
+    data = {
+        "launches": data.get("launches") or [],
+        "pastError": bool(data.get("pastError")),
+    }
     cache["payload"] = data
     cache["at"] = 0.0
     return data
@@ -116,7 +121,8 @@ def as_saved(payload):
 
 def remember_saved(payload):
     try:
-        SAVED_LIST.write_text(json.dumps(payload))
+        write_launches_file(payload, LAUNCHES_JSON)
+        static_files.pop("launches.json", None)
     except OSError as error:
         print(f"could not save launch list: {error}", flush=True)
 
@@ -138,219 +144,25 @@ def remember_pages():
         static_files[name] = read_page(name)
 
 
-def https_url(value):
-    if isinstance(value, str) and value.startswith("https://"):
-        return value
-    return ""
-
-
-def num(value):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return value
-
-
-def coord(value):
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number
-
-
-def first_link(items):
-    for item in items or []:
-        url = https_url((item or {}).get("url"))
-        if url:
-            return url
-    return ""
-
-
-def flag(value):
-    if isinstance(value, bool):
-        return value
-    return None
-
-
-def slim_booster(rocket):
-    stages = rocket.get("launcher_stage") or []
-    if not stages:
-        return None
-    stage = stages[0] or {}
-    launcher = stage.get("launcher") or {}
-    landing = stage.get("landing") or {}
-    landing_type = (landing.get("type") or {}).get("name") or ""
-    landing_place = (landing.get("location") or {}).get("name") or ""
-    return {
-        "serial": launcher.get("serial_number") or "",
-        "flights": num(stage.get("launcher_flight_number")),
-        "reused": bool(stage.get("reused")) if stage.get("reused") is not None else None,
-        "turnaround": num(stage.get("turn_around_time_days")),
-        "landing": landing.get("description") or "",
-        "landingType": landing_type,
-        "landingPlace": landing_place,
-        "landingAttempt": flag(landing.get("attempt")),
-        "landingSuccess": flag(landing.get("success")),
-    }
-
-
-def slim_rocket(cfg):
-    manufacturer = cfg.get("manufacturer") or {}
-    return {
-        "name": cfg.get("full_name") or cfg.get("name") or "",
-        "family": cfg.get("family") or "",
-        "variant": cfg.get("variant") or "",
-        "description": cfg.get("description") or "",
-        "length": num(cfg.get("length")),
-        "diameter": num(cfg.get("diameter")),
-        "mass": num(cfg.get("launch_mass")),
-        "leo": num(cfg.get("leo_capacity")),
-        "gto": num(cfg.get("gto_capacity")),
-        "thrust": num(cfg.get("to_thrust")),
-        "reusable": bool(cfg.get("reusable")),
-        "maiden": cfg.get("maiden_flight") or "",
-        "flights": num(cfg.get("total_launch_count")),
-        "successes": num(cfg.get("successful_launches")),
-        "failures": num(cfg.get("failed_launches")),
-        "manufacturer": manufacturer.get("name") or "",
-        "info": https_url(cfg.get("info_url")) or https_url(cfg.get("wiki_url")),
-    }
-
-
-def name_list(items):
-    names = []
-    for item in items or []:
-        if isinstance(item, dict):
-            name = item.get("name") or ""
-        elif isinstance(item, str):
-            name = item
-        else:
-            name = ""
-        name = name.strip()
-        if name and name not in names:
-            names.append(name)
-    return names
-
-
-def slim_timeline(items):
-    events = []
-    for item in items or []:
-        if not isinstance(item, dict):
-            continue
-        kind = item.get("type") or {}
-        relative = item.get("relative_time") or ""
-        name = kind.get("abbrev") or ""
-        detail = item.get("description") or kind.get("description") or ""
-        if not relative or not (name or detail):
-            continue
-        events.append({"at": relative, "name": name, "detail": detail})
-    return events
-
-
-def slim(launch):
-    mission = launch.get("mission") or {}
-    pad = launch.get("pad") or {}
-    location = pad.get("location") or {}
-    rocket_block = launch.get("rocket") or {}
-    rocket = rocket_block.get("configuration") or {}
-    provider = launch.get("launch_service_provider") or {}
-    status = launch.get("status") or {}
-    orbit = (mission.get("orbit") or {}).get("name") or ""
-    mission_type = (mission.get("type") or "")
-    if isinstance(mission_type, dict):
-        mission_type = mission_type.get("name") or ""
-    return {
-        "id": launch.get("id") or "",
-        "name": launch.get("name") or "Launch",
-        "net": launch.get("net"),
-        "precision": (launch.get("net_precision") or {}).get("abbrev") or "",
-        "windowStart": launch.get("window_start") or launch.get("net"),
-        "windowEnd": launch.get("window_end") or "",
-        "status": status.get("name") or "Schedule not set",
-        "statusDetail": status.get("description") or "",
-        "failReason": launch.get("failreason") or "",
-        "holdReason": launch.get("holdreason") or "",
-        "live": bool(launch.get("webcast_live")),
-        "provider": provider.get("name") or "",
-        "agencies": name_list(mission.get("agencies")),
-        "rocket": rocket.get("full_name") or rocket.get("name") or "",
-        "rocketFamily": rocket.get("family") or "",
-        "pad": pad.get("name") or "",
-        "location": location.get("name") or "",
-        "latitude": coord(pad.get("latitude")),
-        "longitude": coord(pad.get("longitude")),
-        "mission": mission.get("name") or "",
-        "missionType": mission_type or "",
-        "description": mission.get("description") or "",
-        "orbit": orbit,
-        "image": https_url(launch.get("image")),
-        "watch": first_link(launch.get("vidURLs")),
-        "info": first_link(launch.get("infoURLs")),
-        "rocketInfo": slim_rocket(rocket),
-        "booster": slim_booster(rocket_block),
-        "timeline": slim_timeline(launch.get("timeline")),
-    }
-
-
-def fetch_json(url):
-    request = Request(url, headers={"User-Agent": "first-site-launch-tracker"})
-    context = ssl.create_default_context()
-    if certifi is not None:
-        context.load_verify_locations(certifi.where())
-    with urlopen(request, timeout=25, context=context) as response:
-        return json.loads(response.read().decode("utf-8"))
-
-
 def load_launches():
     with fetch_lock:
         return load_launches_locked()
 
 
-def fetch_pair():
-    results = {}
-    errors = {}
-
-    def grab(key, url):
-        try:
-            results[key] = fetch_json(url)
-        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as error:
-            errors[key] = error
-
-    workers = (
-        threading.Thread(target=grab, args=("upcoming", UPCOMING_API)),
-        threading.Thread(target=grab, args=("past", PREVIOUS_API)),
-    )
-    for worker in workers:
-        worker.start()
-    for worker in workers:
-        worker.join()
-    return results, errors
-
-
 def fetch_fresh():
     now = time.time()
-    results, errors = fetch_pair()
-    if "upcoming" not in results:
-        return note_failure(errors.get("upcoming"))
-    past_error = "past" not in results
-    if past_error:
-        print(f"past launches failed: {errors.get('past')}", flush=True)
-    seen = set()
-    launches = []
-    for group in ("upcoming", "past"):
-        for launch in (results.get(group) or {}).get("results") or []:
-            key = launch.get("id") or f"{launch.get('name')}-{launch.get('net')}"
-            if key in seen:
-                continue
-            seen.add(key)
-            item = slim(launch)
-            item["group"] = group
-            launches.append(item)
-    payload = {"launches": launches, "pastError": past_error}
+    try:
+        packed = build_payload()
+    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, OSError, RuntimeError) as error:
+        return note_failure(error)
+    payload = {
+        "launches": packed.get("launches") or [],
+        "pastError": bool(packed.get("pastError")),
+    }
     cache["payload"] = payload
-    cache["at"] = now if not past_error else now - CACHE_SECONDS + 45
+    cache["at"] = now if not payload["pastError"] else now - CACHE_SECONDS + 45
     cache["retry_at"] = 0
-    remember_saved(payload)
+    remember_saved(packed)
     return payload
 
 
@@ -371,9 +183,16 @@ def start_refresh():
     threading.Thread(target=run, daemon=True).start()
 
 
+def cache_ttl_seconds(payload):
+    if payload and has_hot_launch(payload.get("launches") or []):
+        return HOT_CACHE_SECONDS
+    return CACHE_SECONDS
+
+
 def load_launches_locked():
     now = time.time()
-    if cache["payload"] is not None and now - cache["at"] < CACHE_SECONDS and not cache["payload"].get("stale"):
+    ttl = cache_ttl_seconds(cache["payload"])
+    if cache["payload"] is not None and now - cache["at"] < ttl and not cache["payload"].get("stale"):
         return cache["payload"]
     saved = stored_list()
     if saved is not None:
@@ -493,13 +312,17 @@ class Handler(SimpleHTTPRequestHandler):
         if body is None:
             try:
                 body = read_page(name)
-                static_files[name] = body
+                if name != "launches.json":
+                    static_files[name] = body
             except OSError:
                 self.send_error(503, "The page file could not be read")
                 return
         self.send_response(200)
         self.send_header("Content-Type", PAGE_TYPES[name])
-        self.send_header("Cache-Control", "no-store")
+        if name == "launches.json":
+            self.send_header("Cache-Control", "public, max-age=60")
+        else:
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.write_bytes(body, write_body)

@@ -123,6 +123,18 @@ function phaseOf(launch) {
   return "past";
 }
 
+function isHotLaunch(launch) {
+  if (!launch) return false;
+  if (phaseOf(launch) === "inflight") return true;
+  if (phaseOf(launch) !== "upcoming" || !launch.net) return false;
+  const delta = new Date(launch.net).getTime() - Date.now();
+  return delta <= HOT_WINDOW_MS && delta >= -60 * 1000;
+}
+
+function hasHotLaunch(list) {
+  return (list || launches).some((launch) => isHotLaunch(launch));
+}
+
 function catalog() {
   return launches.filter((launch) => phaseOf(launch) === view);
 }
@@ -1925,13 +1937,24 @@ applyViewChrome();
 const LL_UPCOMING = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=normal";
 const LL_PREVIOUS = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode=normal";
 const LL_LAUNCH = "https://ll.thespacedevs.com/2.2.0/launch/";
+// Scheduled shared cache on main — live browsers read this instead of calling Launch Library.
+const SHARED_LAUNCHES_URL =
+  "https://raw.githubusercontent.com/Tyler-Pieszchala1/pie-inc/main/launches.json";
 const LAUNCH_CACHE_KEY = "pie-launch-cache-v3";
 const LAUNCH_FRESH_MS = 90 * 1000;
+const SHARED_FRESH_MS = 25 * 60 * 1000;
+const SHARED_MAX_MS = 3 * 60 * 60 * 1000;
 const LAUNCH_CACHE_MS = 30 * 60 * 1000;
+const HOT_WINDOW_MS = 20 * 60 * 1000;
+// Open Rockets tabs re-read the shared JSON this often while T-20 / in flight.
+const HOT_POLL_MS = 60 * 1000;
 const REFRESH_DELAYS_MS = [2500, 6000, 15000, 30000, 60000];
 let proxyMissing = false;
+let sharedMissing = false;
 let refreshTimer = 0;
 let refreshAttempt = 0;
+let hotPollTimer = 0;
+let hotPollInFlight = false;
 
 function httpsUrl(value) {
   if (typeof value === "string" && value.startsWith("https://")) return value;
@@ -2119,6 +2142,33 @@ function clearRefreshTimer() {
   }
 }
 
+function clearHotPollTimer() {
+  if (hotPollTimer) {
+    window.clearTimeout(hotPollTimer);
+    hotPollTimer = 0;
+  }
+}
+
+function scheduleHotStatusPoll() {
+  clearHotPollTimer();
+  if (!hasHotLaunch()) return;
+  hotPollTimer = window.setTimeout(async () => {
+    hotPollTimer = 0;
+    if (hotPollInFlight) {
+      scheduleHotStatusPoll();
+      return;
+    }
+    hotPollInFlight = true;
+    try {
+      // Re-read shared JSON / local API so scrubs and aborts show without a full LL fan-out.
+      await load(0, true);
+    } finally {
+      hotPollInFlight = false;
+      scheduleHotStatusPoll();
+    }
+  }, HOT_POLL_MS);
+}
+
 async function fetchLaunchLibraryJson(url) {
   const response = await fetch(url);
   if (response.status === 429) {
@@ -2205,6 +2255,60 @@ async function loadLaunchesProxy() {
   return { ok: false, status: response.status, retryAfter, body };
 }
 
+function sharedPayloadFromJson(data) {
+  if (!data || !Array.isArray(data.launches) || !data.launches.length) {
+    throw new Error("shared launch list empty");
+  }
+  const at = Number(data.at) || 0;
+  const age = at > 0 ? Date.now() - at : SHARED_FRESH_MS;
+  if (age < 0 || age > SHARED_MAX_MS) {
+    const error = new Error("shared launch list too old");
+    error.code = 410;
+    throw error;
+  }
+  const pastError = Boolean(data.pastError);
+  const payload = {
+    launches: data.launches,
+    pastError,
+    // Cron refreshes about every 20 minutes; keep the banner off inside that window.
+    stale: pastError || age >= SHARED_FRESH_MS,
+  };
+  writeLaunchCache(payload);
+  return payload;
+}
+
+async function fetchSharedLaunches(url) {
+  const response = await fetch(url, { cache: "no-cache" });
+  if (response.status === 404 || response.status === 405 || response.status === 501) {
+    const error = new Error("shared launch list missing");
+    error.code = response.status;
+    throw error;
+  }
+  if (!response.ok) {
+    const error = new Error("shared launch list failed");
+    error.code = response.status;
+    throw error;
+  }
+  return sharedPayloadFromJson(await response.json());
+}
+
+async function loadLaunchesShared() {
+  // Hosted builds: prefer the GitHub raw mirror so freshness does not wait on Auto-Publish.
+  // Local / published snapshot: same-origin launches.json is the first try when the API is present.
+  const urls = proxyMissing
+    ? [SHARED_LAUNCHES_URL, "/launches.json"]
+    : ["/launches.json", SHARED_LAUNCHES_URL];
+  let lastError = null;
+  for (const url of urls) {
+    try {
+      return await fetchSharedLaunches(url);
+    } catch (problem) {
+      lastError = problem;
+    }
+  }
+  throw lastError || new Error("shared launch list unavailable");
+}
+
 function applyLaunchData(data, quiet, options) {
   const opts = options || {};
   pastError = Boolean(data.pastError);
@@ -2234,6 +2338,8 @@ function applyLaunchData(data, quiet, options) {
   } else {
     clearRefreshTimer();
   }
+  // Near liftoff / in flight: keep checking the shared cache on a short timer.
+  scheduleHotStatusPoll();
 }
 
 function scheduleRetry(attempt, retryAfter, message) {
@@ -2319,7 +2425,26 @@ async function load(attempt, quiet) {
     return;
   }
 
-  // Hosted static builds have no Python /api/launches — fetch Launch Library in the browser.
+  // Hosted static builds have no Python /api/launches — use the shared JSON cache first.
+  if (!sharedMissing) {
+    try {
+      const shared = await loadLaunchesShared();
+      applyLaunchData(shared, quiet);
+      return;
+    } catch (problem) {
+      if (problem && (problem.code === 404 || problem.code === 405 || problem.code === 501)) {
+        sharedMissing = true;
+      }
+      if (quiet && launches.length) {
+        savedList = true;
+        render();
+        scheduleRefresh(true);
+        return;
+      }
+    }
+  }
+
+  // Launch Library direct fetch is the last-resort backup only.
   try {
     const data = await loadLaunchesDirect();
     applyLaunchData(data, quiet);

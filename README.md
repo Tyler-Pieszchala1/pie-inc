@@ -25,8 +25,24 @@ Python 3 is enough to start. If the launch list fails on a certificate error, in
 python3 -m pip install certifi
 ```
 
+## Launch list cache
+
+Live Rockets reads a shared `launches.json` refreshed from [Launch Library 2](https://thespacedevs.com/) on a hybrid schedule:
+
+- About every **20 minutes** for the full list
+- Every **5 minutes** while any launch is inside **T−20** or **In flight** (so scrubs/aborts land in the shared file sooner)
+- Open Rockets tabs re-read that shared file every **60 seconds** during those hot windows
+
+Browsers only call Launch Library directly if the shared file is missing. Locally, `python3 server.py` still serves `/api/launches` (60s cache while hot) and updates `launches.json` as it fetches.
+
+```bash
+python3 refresh_launches.py
+python3 refresh_launches.py --hybrid
+```
+
 ## Tech
 
 - HTML, CSS, and JavaScript for the page
-- A small Python server that serves the site and fetches the launch list
-- [Launch Library 2](https://thespacedevs.com/) for launch data
+- Shared `launches.json` for the hosted static app
+- A small Python server for local `/api/launches` and map proxying
+- [Launch Library 2](https://thespacedevs.com/) as the upstream source
