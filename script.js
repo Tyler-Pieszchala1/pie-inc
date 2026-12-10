@@ -2514,11 +2514,6 @@ function showRoom(room) {
   document.documentElement.dataset.room = next;
   brandName.textContent = roomTitle(next);
   document.title = roomTitle(next);
-  try {
-    localStorage.setItem("pie-room", next);
-  } catch (error) {
-    // The page still switches for this visit if storage is blocked.
-  }
   if (next === "rockets" && !roomStarted) {
     roomStarted = true;
     load();
@@ -2589,10 +2584,7 @@ document.querySelector("#brand").addEventListener("click", () => {
   if (document.documentElement.dataset.room !== "home") showRoom("home");
 });
 
-const openingRoom = document.documentElement.dataset.room;
-if (openingRoom === "rockets" || openingRoom === "grades") showRoom(openingRoom);
-if (openingRoom !== "rockets") {
-  roomStarted = true;
-  load();
-}
+// Always open on Home; slice choice is in-memory for this visit only.
+roomStarted = true;
+load();
 setInterval(tick, 1000);
