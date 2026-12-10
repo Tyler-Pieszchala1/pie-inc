@@ -614,6 +614,11 @@ const orbitGuides = [
     fact: "The path is a polar orbit. It passes over the poles, so the satellite can eventually see all of Earth."
   },
   {
+    test: /retrograde/i,
+    short: "Opposite Earth's spin",
+    fact: "The path goes the opposite way Earth spins. Some Earth-watching satellites use that kind of route."
+  },
+  {
     test: /suborbital/i,
     short: "Suborbital",
     fact: "This flight reaches space and then comes back down. It does not stay in orbit."
@@ -644,7 +649,9 @@ const purposeGloss = [
   [/test flight|demonstration/i, "This is a test of the rocket or the spacecraft."],
   [/rideshare/i, "Several smaller satellites share this rocket."],
   [/planetary/i, "This sends a spacecraft away from Earth orbit."],
-  [/top secret/i, "Some details of this flight are not public."]
+  [/reconnaissance|intelligence|surveillance/i, "These watch Earth for government or military use."],
+  [/government|military|defense/i, "This is a government or defense flight."],
+  [/top secret|classified/i, "Some details of this flight are not public."]
 ];
 
 function usableOrbit(name) {
@@ -755,6 +762,114 @@ function plainBrief(launch) {
   return line;
 }
 
+function missionBlob(launch) {
+  return [
+    launch.name,
+    launch.mission,
+    launch.missionType,
+    launch.provider,
+    (launch.agencies || []).join(" "),
+    launch.description,
+    launch.orbit,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function softenMissionJargon(text) {
+  return String(text || "")
+    .replace(/\bNational Reconnaissance Office\b/gi, "the U.S. National Reconnaissance Office (the agency that builds spy satellites)")
+    .replace(/\bNRO\b/g, "the National Reconnaissance Office")
+    .replace(/\bClassified payload\b/gi, "A secret satellite")
+    .replace(/\bclassified\b/gi, "secret")
+    .replace(/\bpayload\b/gi, "cargo")
+    .replace(/\blaunch azimuth\b/gi, "direction of the launch")
+    .replace(/\bazimuth\b/gi, "flight direction")
+    .replace(/\bretrograde orbit\b/gi, "a path that goes the opposite way Earth spins")
+    .replace(/\bretrograde\b/gi, "the opposite way Earth spins")
+    .replace(/\bprograde\b/gi, "the same way Earth spins")
+    .replace(/\bnext-generation radar imaging satellite\b/gi, "newer radar satellite that can map the ground through clouds and at night")
+    .replace(/\bradar imaging satellite\b/gi, "radar satellite that can map the ground through clouds and at night")
+    .replace(/\bimaging satellite\b/gi, "satellite that takes pictures of Earth")
+    .replace(/\bsun[- ]synchronous orbit\b/gi, "a path that passes overhead at the same local time each day")
+    .replace(/\bgeostationary transfer orbit\b/gi, "a stretched path toward high orbit over one spot on Earth")
+    .replace(/\bgeostationary orbit\b/gi, "high orbit over one spot on Earth")
+    .replace(/\blow Earth orbit\b/gi, "a low path a few hundred miles up")
+    .replace(/\binclination\b/gi, "tilt of the path")
+    .replace(/\bapogee\b/gi, "highest point")
+    .replace(/\bperigee\b/gi, "lowest point")
+    .replace(/\bSSO\b/g, "a sun-timed Earth orbit")
+    .replace(/\bGTO\b/g, "a path toward high orbit over one spot on Earth")
+    .replace(/\bLEO\b/g, "low Earth orbit")
+    .replace(/\bGEO\b/g, "high orbit over one spot on Earth")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function stillTooTechnical(text) {
+  return /azimuth|inclination|delta-?v|apogee|perigee|retrograde|sun[- ]synchronous|\bGTO\b|\bSSO\b|\bLEO\b|\bGEO\b|based on the launch/i.test(
+    text || ""
+  );
+}
+
+function composePlainMission(launch) {
+  const parts = [];
+  const blob = missionBlob(launch);
+  const purpose = purposeLine(launch.missionType);
+  const names = splitName(launch.name);
+  const mission = launch.mission || names.mission || "";
+
+  if (/national reconnaissance office|\bNRO\b|nrol-?\d+/i.test(blob)) {
+    parts.push(
+      "This flight carries a secret U.S. government satellite for the National Reconnaissance Office, which builds spy satellites."
+    );
+    if (/radar/i.test(blob)) {
+      parts.push(
+        "People who follow launches think it may use radar to map the ground through clouds and in the dark."
+      );
+    } else {
+      parts.push("Exactly what it will do is not public.");
+    }
+  } else if (/classified|top secret/i.test(blob)) {
+    parts.push("This flight carries a secret satellite. Many of the details are not public.");
+    if (purpose) parts.push(purpose[1]);
+  } else if (purpose) {
+    parts.push(purpose[1]);
+    if (mission && !/unknown|tbd/i.test(mission) && !purpose[1].includes(mission)) {
+      parts.push(`The mission is called ${mission}.`);
+    }
+  } else if (mission && !/unknown|tbd/i.test(mission)) {
+    parts.push(`This flight is carrying ${mission}.`);
+  }
+
+  if (/retrograde/i.test(blob)) {
+    parts.push("It is headed the opposite way Earth spins, a path some Earth-watching satellites use.");
+  } else {
+    const orbit = orbitGuide(launch.orbit);
+    if (orbit) parts.push(orbit.fact);
+  }
+
+  return parts.join(" ").trim();
+}
+
+function plainMissionCopy(launch) {
+  const raw = String(launch.description || "").trim();
+  const composed = composePlainMission(launch);
+  if (!raw) return composed;
+
+  const softened = softenMissionJargon(raw);
+  if (stillTooTechnical(softened) || /national reconnaissance office|\bNRO\b|classified/i.test(missionBlob(launch))) {
+    return composed || softened;
+  }
+  if (composed && softened.length > 280) return composed;
+  return softened;
+}
+
+function missionCopy(launch) {
+  if (!isPlain()) return launch.description || "";
+  return plainMissionCopy(launch);
+}
+
 function flightSteps(launch) {
   const kind = landingKind(launch.booster);
   const steps = ["Liftoff. The engines light and the rocket leaves the pad."];
@@ -787,7 +902,9 @@ const purposeLines = [
   [/test flight|demonstration/i, "This flight is a test of the rocket or the spacecraft.", "Test flight"],
   [/rideshare/i, "Several smaller satellites share this rocket.", "Rideshare"],
   [/planetary/i, "This flight sends a spacecraft away from Earth.", "Planetary"],
-  [/top secret/i, "Some details of what this flight is carrying are not public.", "Government"]
+  [/reconnaissance|intelligence|surveillance/i, "This flight carries a government satellite meant to watch Earth.", "Reconnaissance"],
+  [/government|military|defense/i, "This is a government or defense flight.", "Government"],
+  [/top secret|classified/i, "Some details of what this flight is carrying are not public.", "Government"]
 ];
 
 const coastGuides = [
@@ -1060,7 +1177,7 @@ function fillDetail(launch) {
   setText(detailBrief, outcome === "upcoming" && isPlain() ? plainBrief(launch) : "");
   fillSteps(launch);
   setText(detailMission, launch.mission);
-  setText(detailDesc, launch.description);
+  setText(detailDesc, missionCopy(launch));
   setText(detailLanding, outcome === "upcoming" ? landingParagraph(launch.booster) : "");
   setText(detailWatchNote, watchNote(launch));
   fillFacts(detailFlight, [
@@ -1144,7 +1261,7 @@ function showNext(launch) {
   const outcome = outcomeOf(launch);
   setText(brief, outcome === "upcoming" && isPlain() ? plainBrief(launch) : "");
   setText(outcomeEl, resultSentence(launch));
-  setDescription(launch.description);
+  setDescription(missionCopy(launch));
   if (outcome === "inflight" || outcome === "unconfirmed") openNext.textContent = isPlain() ? "Where it is" : "Flight status";
   else if (outcome !== "upcoming") openNext.textContent = isPlain() ? "How it went" : "Mission result";
   else openNext.textContent = isPlain() ? "Explain this launch" : "Rocket and flight";
@@ -1256,6 +1373,26 @@ function tick() {
   });
 }
 
+function updateMoreButton() {
+  const text = desc.textContent || "";
+  if (!text || desc.hidden || desc.classList.contains("is-open")) {
+    if (!text || desc.hidden) more.hidden = true;
+    return;
+  }
+  const width = desc.clientWidth || Math.min(608, Math.max(280, window.innerWidth - 40));
+  const styles = window.getComputedStyle(desc);
+  const lineHeight = Number.parseFloat(styles.lineHeight) || Number.parseFloat(styles.fontSize) * 1.45 || 22;
+  const clampedHeight = desc.clientHeight > 0 ? desc.clientHeight : Math.round(lineHeight * 2);
+  const probe = desc.cloneNode(true);
+  probe.classList.add("is-open");
+  probe.style.cssText = "visibility:hidden;position:absolute;left:0;top:0;pointer-events:none;";
+  probe.style.width = `${width}px`;
+  document.body.appendChild(probe);
+  const needsMore = probe.scrollHeight > clampedHeight + 1;
+  probe.remove();
+  more.hidden = !needsMore;
+}
+
 function setDescription(text) {
   desc.textContent = text || "";
   desc.hidden = !text;
@@ -1264,9 +1401,7 @@ function setDescription(text) {
   more.textContent = "See more";
   more.setAttribute("aria-expanded", "false");
   if (!text) return;
-  requestAnimationFrame(() => {
-    more.hidden = desc.scrollHeight <= desc.clientHeight + 1;
-  });
+  requestAnimationFrame(updateMoreButton);
 }
 
 more.addEventListener("click", (event) => {
@@ -1578,6 +1713,7 @@ function render() {
       : "Click any launch for the rocket and the flight.";
   }
   nextLaunch = shown[0];
+  hero.hidden = false;
   showNext(nextLaunch);
   const flying = outcomeOf(nextLaunch) === "inflight";
   count.hidden = !(view === "upcoming" || flying);
@@ -1591,7 +1727,7 @@ function render() {
   }
   showList(shown.slice(1));
   tick();
-  hero.hidden = false;
+  requestAnimationFrame(updateMoreButton);
   if (!missionNow.hidden) placeMission(missionNow);
   later.hidden = shown.length < 2;
   list.hidden = shown.length < 2;
