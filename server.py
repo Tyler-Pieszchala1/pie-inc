@@ -27,9 +27,10 @@ PREVIOUS_API = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode
 CACHE_SECONDS = 600
 cache = {"at": 0.0, "payload": None, "retry_at": 0.0}
 fetch_lock = threading.Lock()
-PAGES = ("index.html", "script.js", "grades.js", "styles.css")
+PAGES = ("index.html", "boot.js", "script.js", "grades.js", "styles.css")
 PAGE_TYPES = {
     "index.html": "text/html; charset=utf-8",
+    "boot.js": "text/javascript; charset=utf-8",
     "script.js": "text/javascript; charset=utf-8",
     "grades.js": "text/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
@@ -40,16 +41,18 @@ ALLOWED_STATIC = frozenset(PAGE_TYPES)
 static_files = {}
 map_cache = {}
 map_gate = {"lock": threading.Lock(), "times": [], "inflight": 0}
+launch_gate = {"lock": threading.Lock(), "times": {}}
 MAP_MAX_INFLIGHT = 2
 MAP_MAX_PER_MINUTE = 30
 MAP_MAX_BYTES = 2 * 1024 * 1024
 MAP_CACHE_LIMIT = 12
+LAUNCH_MAX_PER_MINUTE = 30
 SECURITY_HEADERS = (
     ("Content-Security-Policy",
      "default-src 'self'; "
      "img-src 'self' data: https:; "
-     "style-src 'self' 'unsafe-inline'; "
-     "script-src 'self' 'unsafe-inline'; "
+     "style-src 'self'; "
+     "script-src 'self'; "
      "connect-src 'self' https://ll.thespacedevs.com; "
      "frame-ancestors 'none'; "
      "base-uri 'self'; "
@@ -416,6 +419,24 @@ def release_map_request():
         map_gate["inflight"] = max(0, map_gate["inflight"] - 1)
 
 
+def allow_launch_request(client_ip):
+    """Limit /api/launches requests per visitor IP."""
+    now = time.time()
+    key = client_ip or "unknown"
+    with launch_gate["lock"]:
+        stamps = [stamp for stamp in launch_gate["times"].get(key, []) if now - stamp < 60]
+        if len(stamps) >= LAUNCH_MAX_PER_MINUTE:
+            launch_gate["times"][key] = stamps
+            return False
+        stamps.append(now)
+        launch_gate["times"][key] = stamps
+        if len(launch_gate["times"]) > 256:
+            launch_gate["times"] = {
+                ip: times for ip, times in launch_gate["times"].items() if times
+            }
+        return True
+
+
 def read_limited(response, limit):
     chunks = []
     total = 0
@@ -540,6 +561,21 @@ class Handler(SimpleHTTPRequestHandler):
         self.write_bytes(body, write_body)
 
     def send_launches(self, write_body=True):
+        client_ip = self.client_address[0] if self.client_address else ""
+        if not allow_launch_request(client_ip):
+            body = json.dumps({
+                "error": "Launch list requests are limited.",
+                "retryAfter": 30,
+            }).encode("utf-8")
+            self.send_response(429)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Retry-After", "30")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.write_bytes(body, write_body)
+            return
+
         try:
             body = json.dumps(load_launches()).encode("utf-8")
             status = 200

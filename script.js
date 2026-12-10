@@ -1091,12 +1091,27 @@ function fillFacts(list, pairs) {
   list.hidden = list.childElementCount === 0;
 }
 
+function safeHttpsUrl(url) {
+  if (typeof url !== "string") return "";
+  const trimmed = url.trim();
+  if (!trimmed.startsWith("https://")) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return "";
+    return parsed.href;
+  } catch (problem) {
+    return "";
+  }
+}
+
 function setLink(node, url, label) {
-  if (!url) {
+  const safe = safeHttpsUrl(url);
+  if (!safe) {
+    node.removeAttribute("href");
     node.hidden = true;
     return;
   }
-  node.href = url;
+  node.href = safe;
   node.textContent = label;
   node.hidden = false;
 }
@@ -1266,10 +1281,12 @@ function showNext(launch) {
   else if (outcome !== "upcoming") openNext.textContent = isPlain() ? "How it went" : "Mission result";
   else openNext.textContent = isPlain() ? "Explain this launch" : "Rocket and flight";
 
-  if (launch.watch) {
-    watch.href = launch.watch;
+  const watchUrl = safeHttpsUrl(launch.watch);
+  if (watchUrl) {
+    watch.href = watchUrl;
     watch.hidden = false;
   } else {
+    watch.removeAttribute("href");
     watch.hidden = true;
   }
 
