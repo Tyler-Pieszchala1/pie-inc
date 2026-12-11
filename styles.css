@@ -126,8 +126,9 @@ g.pie-edge { pointer-events: none; }
 .audience, .filters, .toolbar-end { display: flex; align-items: center; }
 .audience, .view { position: relative; padding: 0.18rem; border: 1px solid var(--line); border-radius: 999px; }
 .toolbar .audience, .toolbar .view { background: var(--card); }
-.toolbar .settings-open, .toolbar .filter { background: var(--card); }
+.toolbar .settings-open { background: var(--card); }
 .toolbar-end { flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; }
+.toolbar-end > .settings { position: relative; }
 .view { display: flex; align-items: center; }
 .tip { position: absolute; left: 0px; top: calc(100% + 0.35rem); z-index: 4; width: max-content; max-width: 16rem; margin: 0px; padding: 0.15rem 0.35rem 0.2rem 0px; background: var(--bg); color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.84rem; line-height: 1.35; white-space: normal; opacity: 0; visibility: hidden; pointer-events: none; }
 .audience:has([data-audience="plain"]:hover) #tip-plain, .audience:has([data-audience="plain"]:focus-visible) #tip-plain, .audience:has([data-audience="technical"]:hover) #tip-technical, .audience:has([data-audience="technical"]:focus-visible) #tip-technical { opacity: 1; visibility: visible; }
@@ -144,6 +145,8 @@ g.pie-edge { pointer-events: none; }
 .fav:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .row .fav { padding: 0.32rem 0.65rem; font-size: 0.72rem; }
 .detail-top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; }
+#favorites-open[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+#favorites-grid section:first-child { grid-column: 1 / -1; }
 .pill { display: inline-block; width: fit-content; margin: 0px; padding: 0.25rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; color: var(--amber); font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; }
 .pill.go { color: var(--go); }
 .pill.hold { color: var(--hold); }
@@ -225,6 +228,8 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 @media (max-width: 760px) {
   .tip { max-width: calc(-2.5rem + 100vw); }
   .toolbar > .audience { margin-bottom: 2.4rem; }
+  .toolbar-end > .settings, .settings { position: static; }
+  .settings-panel { left: 0; right: 0; width: auto; max-width: none; }
   .hero, .hero-top, .hero-top:has(#shot:not([hidden])) { grid-template-columns: 1fr; }
   .row { grid-template-columns: minmax(0px, 1fr) auto auto; }
   .row time { grid-column: 1 / -1; }
