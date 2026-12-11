@@ -111,34 +111,65 @@
         <button class="segment" type="button" role="tab" data-view="inflight" aria-pressed="false">In flight</button>
         <button class="segment" type="button" role="tab" data-view="past" aria-pressed="false">Past</button>
       </div>
-      <div class="settings" id="settings">
-        <button class="settings-open" id="settings-open" type="button" aria-expanded="false" aria-controls="settings-panel">Settings</button>
-        <div class="settings-panel" id="settings-panel" hidden>
-          <div class="settings-head">
-            <p>Choose what to show. Leave a group empty to include all of it.</p>
-            <button class="settings-clear" id="settings-clear" type="button">Show everything</button>
+      <div class="toolbar-end">
+        <div class="settings" id="favorites">
+          <button class="settings-open" id="favorites-open" type="button" aria-expanded="false" aria-controls="favorites-panel" aria-pressed="false">Favorites</button>
+          <div class="settings-panel" id="favorites-panel" hidden>
+            <div class="settings-head">
+              <p>Pick companies, rockets, and places to follow. Turn the filter on to show only those.</p>
+              <button class="settings-clear" id="favorites-clear" type="button">Clear favorites</button>
+            </div>
+            <div class="settings-grid" id="favorites-grid">
+              <section>
+                <h2>Filter</h2>
+                <div class="when-choices">
+                  <button type="button" id="favorites-only" aria-pressed="false">Show favorites only</button>
+                </div>
+              </section>
+              <section>
+                <h2>Company</h2>
+                <div class="choices" id="fav-who-choices"></div>
+              </section>
+              <section>
+                <h2>Where</h2>
+                <div class="choices" id="fav-where-choices"></div>
+              </section>
+              <section>
+                <h2>Rocket</h2>
+                <div class="choices" id="fav-rocket-choices"></div>
+              </section>
+            </div>
           </div>
-          <div class="settings-grid">
-            <section id="when-section">
-              <h2>When</h2>
-              <div class="when-choices" id="when-choices">
-                <button type="button" data-when="all" aria-pressed="true">Any time</button>
-                <button type="button" data-when="week" aria-pressed="false">Next 7 days</button>
-                <button type="button" data-when="month" aria-pressed="false">Next 30 days</button>
-              </div>
-            </section>
-            <section>
-              <h2>Who</h2>
-              <div class="choices" id="who-choices"></div>
-            </section>
-            <section>
-              <h2>Where</h2>
-              <div class="choices" id="where-choices"></div>
-            </section>
-            <section>
-              <h2>Rocket</h2>
-              <div class="choices" id="rocket-choices"></div>
-            </section>
+        </div>
+        <div class="settings" id="settings">
+          <button class="settings-open" id="settings-open" type="button" aria-expanded="false" aria-controls="settings-panel">Settings</button>
+          <div class="settings-panel" id="settings-panel" hidden>
+            <div class="settings-head">
+              <p>Choose what to show. Leave a group empty to include all of it.</p>
+              <button class="settings-clear" id="settings-clear" type="button">Show everything</button>
+            </div>
+            <div class="settings-grid">
+              <section id="when-section">
+                <h2>When</h2>
+                <div class="when-choices" id="when-choices">
+                  <button type="button" data-when="all" aria-pressed="true">Any time</button>
+                  <button type="button" data-when="week" aria-pressed="false">Next 7 days</button>
+                  <button type="button" data-when="month" aria-pressed="false">Next 30 days</button>
+                </div>
+              </section>
+              <section>
+                <h2>Who</h2>
+                <div class="choices" id="who-choices"></div>
+              </section>
+              <section>
+                <h2>Where</h2>
+                <div class="choices" id="where-choices"></div>
+              </section>
+              <section>
+                <h2>Rocket</h2>
+                <div class="choices" id="rocket-choices"></div>
+              </section>
+            </div>
           </div>
         </div>
       </div>
@@ -153,6 +184,7 @@
           <div class="hero-kicker">
             <p class="eyebrow" id="eyebrow">Next launch</p>
             <p class="pill" id="pill"></p>
+            <button class="fav" id="hero-fav" type="button" aria-pressed="false" hidden>Favorite</button>
           </div>
           <h1 id="title"></h1>
           <p class="vehicle" id="vehicle"></p>
@@ -200,7 +232,10 @@
         <button class="segment" type="button" role="tab" data-audience="technical" aria-pressed="false" aria-selected="false">I know this</button>
         <button class="segment" type="button" role="tab" data-audience="plain" aria-pressed="true" aria-selected="true">New here</button>
       </div>
-      <button class="close" id="detail-close" type="button">Close</button>
+      <div class="detail-top-actions">
+        <button class="fav" id="detail-fav" type="button" aria-pressed="false">Favorite</button>
+        <button class="close" id="detail-close" type="button">Close</button>
+      </div>
     </div>
     <h2 id="detail-title"></h2>
     <p class="pill" id="detail-status"></p>

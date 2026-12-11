@@ -123,10 +123,12 @@ g.pie-edge { pointer-events: none; }
 .hero-kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
 .eyebrow, .later h2 { margin: 0px; color: var(--muted); font-size: 0.75rem; letter-spacing: 0.14em; text-transform: uppercase; }
 .toolbar { position: sticky; top: var(--shell-banner-offset); z-index: 8; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem 1.5rem; margin-top: 0.75rem; padding: 0.55rem 0px 0.85rem; background: var(--bg); border-bottom: 1px solid var(--line); }
-.audience, .filters { display: flex; align-items: center; }
+.audience, .filters, .toolbar-end { display: flex; align-items: center; }
 .audience, .view { position: relative; padding: 0.18rem; border: 1px solid var(--line); border-radius: 999px; }
 .toolbar .audience, .toolbar .view { background: var(--card); }
 .toolbar .settings-open { background: var(--card); }
+.toolbar-end { flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; }
+.toolbar-end > .settings { position: relative; }
 .view { display: flex; align-items: center; }
 .tip { position: absolute; left: 0px; top: calc(100% + 0.35rem); z-index: 4; width: max-content; max-width: 16rem; margin: 0px; padding: 0.15rem 0.35rem 0.2rem 0px; background: var(--bg); color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.84rem; line-height: 1.35; white-space: normal; opacity: 0; visibility: hidden; pointer-events: none; }
 .audience:has([data-audience="plain"]:hover) #tip-plain, .audience:has([data-audience="plain"]:focus-visible) #tip-plain, .audience:has([data-audience="technical"]:hover) #tip-technical, .audience:has([data-audience="technical"]:focus-visible) #tip-technical { opacity: 1; visibility: visible; }
@@ -138,6 +140,13 @@ g.pie-edge { pointer-events: none; }
 #detail-brief { color: var(--ink); }
 .filter { border: 1px solid var(--line); border-radius: 999px; padding: 0.45rem 0.85rem; background: transparent; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.88rem; cursor: pointer; }
 .filter[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.fav { border: 1px solid var(--line); border-radius: 999px; padding: 0.35rem 0.75rem; min-height: 2rem; background: transparent; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer; }
+.fav[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+.fav:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.row .fav { padding: 0.32rem 0.65rem; font-size: 0.72rem; }
+.detail-top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; }
+#favorites-open[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+#favorites-grid section:first-child { grid-column: 1 / -1; }
 .pill { display: inline-block; width: fit-content; margin: 0px; padding: 0.25rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; color: var(--amber); font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; }
 .pill.go { color: var(--go); }
 .pill.hold { color: var(--hold); }
@@ -184,13 +193,14 @@ ol.steps li { counter-increment: step 1; display: grid; grid-template-columns: 1
 ol.steps li::before { content: counter(step); color: var(--amber); font-weight: 600; }
 ol.steps li.now { color: var(--amber); }
 ol.steps li.ahead { color: var(--muted); }
-.row { display: grid; grid-template-columns: 10.5rem minmax(0px, 1fr) auto; gap: 1rem; align-items: baseline; padding: 1rem 0.4rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+.row { display: grid; grid-template-columns: 10.5rem minmax(0px, 1fr) auto auto; gap: 0.85rem 1rem; align-items: baseline; padding: 1rem 0.4rem; border-bottom: 1px solid var(--line); cursor: pointer; }
 .row:hover, .row:focus-visible { background: var(--hover); }
 .row time, .row .until { color: var(--muted); font-size: 0.88rem; }
 .row time { display: flex; flex-direction: column; gap: 0.12rem; }
 .row time .utc { color: var(--amber); }
 .row h3 { margin: 0px; font-size: 1.35rem; font-weight: 500; letter-spacing: -0.02em; }
 .row p { margin: 0.2rem 0px 0px; color: var(--muted); }
+.row .until { justify-self: end; }
 .until { font-variant-numeric: tabular-nums; white-space: nowrap; }
 footer { padding: 2.4rem 0px 3rem; color: var(--muted); font-size: 0.88rem; }
 footer a { color: var(--ink); }
@@ -213,12 +223,16 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .toolbar { display: grid; grid-template-columns: minmax(0px, 1fr) auto minmax(0px, 1fr); }
   .toolbar > .audience { justify-self: start; width: max-content; }
   .toolbar > .view { justify-self: center; }
-  .toolbar > .settings { justify-self: end; }
+  .toolbar > .toolbar-end { justify-self: end; }
 }
 @media (max-width: 760px) {
   .tip { max-width: calc(-2.5rem + 100vw); }
   .toolbar > .audience { margin-bottom: 2.4rem; }
-  .hero, .row, .hero-top, .hero-top:has(#shot:not([hidden])) { grid-template-columns: 1fr; }
+  .toolbar-end > .settings, .settings { position: static; }
+  .settings-panel { left: 0; right: 0; width: auto; max-width: none; }
+  .hero, .hero-top, .hero-top:has(#shot:not([hidden])) { grid-template-columns: 1fr; }
+  .row { grid-template-columns: minmax(0px, 1fr) auto auto; }
+  .row time { grid-column: 1 / -1; }
   .count { gap: 0.45rem; }
   .count div { padding: 0.9rem 0.2rem 0.75rem; }
   h1 { max-width: none; }
