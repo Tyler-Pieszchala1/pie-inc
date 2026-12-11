@@ -33,6 +33,15 @@
   const neededEyebrow = document.querySelector("#grades-needed-eyebrow");
   const scoreModeBar = document.querySelector("#grades-score-mode");
   const scoresHint = document.querySelector("#grades-scores-hint");
+  const exportOpen = document.querySelector("#grades-export-open");
+  const exportDialog = document.querySelector("#grades-export");
+  const exportClose = document.querySelector("#grades-export-close");
+  const exportCancel = document.querySelector("#grades-export-cancel");
+  const exportAll = document.querySelector("#grades-export-all");
+  const exportNone = document.querySelector("#grades-export-none");
+  const exportList = document.querySelector("#grades-export-list");
+  const exportNote = document.querySelector("#grades-export-note");
+  const exportDownload = document.querySelector("#grades-export-download");
 
   function uid() {
     return `g-${Math.random().toString(36).slice(2, 9)}`;
@@ -315,8 +324,7 @@
     );
   }
 
-  function analyze() {
-    const course = activeCourse();
+  function analyzeCourse(course) {
     const kept = [];
     const remaining = [];
     const dropped = [];
@@ -405,6 +413,203 @@
       projectedIfZeroRemain,
       goal,
     };
+  }
+
+  function analyze() {
+    return analyzeCourse(activeCourse());
+  }
+
+  function csvEscape(value) {
+    const text = value == null ? "" : String(value);
+    if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+    return text;
+  }
+
+  function itemStatus(item, dropMap, mode) {
+    if (item.exempt) return "Exempt";
+    if (dropMap.has(item.id)) return "Dropped";
+    if (itemPercent(item, mode) == null) return "Open";
+    return "In";
+  }
+
+  function droppedIdsForCategory(category, mode) {
+    const scored = category.items
+      .filter((item) => !item.exempt)
+      .map((item) => ({ item, score: itemPercent(item, mode) }))
+      .filter((entry) => entry.score != null);
+    const dropN = Math.max(0, Math.min(scored.length, Math.round(num(category.dropLowest) || 0)));
+    return new Set(
+      scored
+        .slice()
+        .sort((a, b) => a.score - b.score)
+        .slice(0, dropN)
+        .map((entry) => entry.item.id)
+    );
+  }
+
+  function courseRowsForExport(course) {
+    const result = analyzeCourse(course);
+    const current = result.current == null ? "" : String(Math.round(result.current * 100) / 100);
+    const goal = course.goal == null || course.goal === "" ? "" : String(course.goal);
+    const modeLabel = course.scoreMode === "points" ? "Points" : "Percent";
+    const rows = [];
+
+    course.categories.forEach((category) => {
+      const dropMap = droppedIdsForCategory(category, course.scoreMode);
+      const weights = categoryActiveWeights(category, dropMap);
+      category.items.forEach((item) => {
+        const meta = weights.get(item.id);
+        const percent = itemPercent(item, course.scoreMode);
+        const weightValue =
+          item.exempt || dropMap.has(item.id)
+            ? ""
+            : meta
+              ? String(Math.round(meta.courseWeight * 100) / 100)
+              : "";
+        rows.push([
+          course.name || "Untitled course",
+          current,
+          goal,
+          modeLabel,
+          category.name || "Untitled",
+          category.weight == null || category.weight === "" ? "" : String(category.weight),
+          item.name || "Untitled",
+          course.scoreMode === "percent" && percent != null ? String(Math.round(percent * 100) / 100) : course.scoreMode === "percent" ? String(item.score || "") : "",
+          course.scoreMode === "points" ? String(item.earned || "") : "",
+          course.scoreMode === "points" ? String(item.possible || "") : "",
+          weightValue,
+          item.weightOverride == null || item.weightOverride === "" ? "" : String(item.weightOverride),
+          itemStatus(item, dropMap, course.scoreMode),
+        ]);
+      });
+    });
+
+    if (!rows.length) {
+      rows.push([
+        course.name || "Untitled course",
+        current,
+        goal,
+        modeLabel,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+      ]);
+    }
+    return rows;
+  }
+
+  function buildExportCsv(courses) {
+    const header = [
+      "Course",
+      "Current %",
+      "Goal %",
+      "Score mode",
+      "Category",
+      "Category weight %",
+      "Item",
+      "Score %",
+      "Earned",
+      "Possible",
+      "Item weight %",
+      "Weight override %",
+      "Status",
+    ];
+    const lines = [header.map(csvEscape).join(",")];
+    courses.forEach((course) => {
+      courseRowsForExport(course).forEach((row) => {
+        lines.push(row.map(csvEscape).join(","));
+      });
+    });
+    return `${lines.join("\r\n")}\r\n`;
+  }
+
+  function slugifyName(name) {
+    return String(name || "grades")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "grades";
+  }
+
+  function exportFilename(courses) {
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (courses.length === 1) {
+      return `pie-grades-${slugifyName(courses[0].name || "untitled")}-${stamp}.csv`;
+    }
+    return `pie-grades-${stamp}.csv`;
+  }
+
+  function downloadCsv(filename, csv) {
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.rel = "noopener";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function selectedExportCourses() {
+    const ids = Array.from(exportList.querySelectorAll('input[type="checkbox"]:checked')).map(
+      (input) => input.value
+    );
+    return state.courses.filter((course) => ids.includes(course.id));
+  }
+
+  function setExportNote(message) {
+    if (!message) {
+      exportNote.hidden = true;
+      exportNote.textContent = "";
+      return;
+    }
+    exportNote.hidden = false;
+    exportNote.textContent = message;
+  }
+
+  function fillExportList() {
+    exportList.replaceChildren();
+    state.courses.forEach((course) => {
+      const result = analyzeCourse(course);
+      const label = document.createElement("label");
+      label.className = "grades-export-option";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = course.id;
+      input.checked = true;
+      input.setAttribute("aria-label", `Export ${course.name || "Untitled course"}`);
+      const text = document.createElement("span");
+      text.append(document.createTextNode(course.name || "Untitled course"));
+      const meta = document.createElement("small");
+      meta.textContent =
+        result.current == null
+          ? "No scored work yet"
+          : `Current ${formatGrade(result.current)} · goal ${formatGrade(num(course.goal) || 0)}`;
+      text.append(meta);
+      label.append(input, text);
+      exportList.append(label);
+    });
+    setExportNote("");
+  }
+
+  function openExportDialog() {
+    fillExportList();
+    if (typeof exportDialog.showModal === "function") exportDialog.showModal();
+    else exportDialog.setAttribute("open", "");
+  }
+
+  function closeExportDialog() {
+    if (typeof exportDialog.close === "function") exportDialog.close();
+    else exportDialog.removeAttribute("open");
   }
 
   function whatIfPercent(entry, course) {
@@ -1253,6 +1458,47 @@
       nameInput.focus();
       nameInput.select();
     }
+  });
+
+  exportOpen.addEventListener("click", () => {
+    openExportDialog();
+  });
+
+  exportClose.addEventListener("click", () => {
+    closeExportDialog();
+  });
+
+  exportCancel.addEventListener("click", () => {
+    closeExportDialog();
+  });
+
+  exportDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeExportDialog();
+  });
+
+  exportAll.addEventListener("click", () => {
+    exportList.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+      input.checked = true;
+    });
+    setExportNote("");
+  });
+
+  exportNone.addEventListener("click", () => {
+    exportList.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+      input.checked = false;
+    });
+    setExportNote("");
+  });
+
+  exportDownload.addEventListener("click", () => {
+    const courses = selectedExportCourses();
+    if (!courses.length) {
+      setExportNote("Pick at least one course to export.");
+      return;
+    }
+    downloadCsv(exportFilename(courses), buildExportCsv(courses));
+    closeExportDialog();
   });
 
   paint();
