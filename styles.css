@@ -137,6 +137,7 @@ g.pie-edge { pointer-events: none; }
 .filters { flex-wrap: wrap; gap: 0.4rem; }
 .brief, .outcome { max-width: 40rem; margin: 0.7rem 0px 0px; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.95rem; }
 .outcome { margin-top: 1rem; padding: 0.9rem 1rem; border-radius: 1rem; background: var(--card); font-size: 1.02rem; }
+.outcome.is-status { margin-top: 0.55rem; padding: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 0.92rem; }
 #detail-brief { color: var(--ink); }
 .filter { border: 1px solid var(--line); border-radius: 999px; padding: 0.45rem 0.85rem; background: transparent; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.88rem; cursor: pointer; }
 .filter[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
@@ -147,9 +148,9 @@ g.pie-edge { pointer-events: none; }
 .detail-top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; }
 #favorites-open[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 #favorites-grid section:first-child { grid-column: 1 / -1; }
-.pill { display: inline-block; width: fit-content; margin: 0px; padding: 0.25rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; color: var(--amber); font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; }
-.pill.go { color: var(--go); }
-.pill.hold { color: var(--hold); }
+.pill { display: inline-block; width: fit-content; margin: 0px; padding: 0.28rem 0.68rem; border: 1px solid color-mix(in srgb, var(--amber) 42%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--amber) 14%, transparent); color: var(--amber); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.pill.go { border-color: color-mix(in srgb, var(--go) 48%, var(--line)); background: color-mix(in srgb, var(--go) 16%, transparent); color: var(--go); }
+.pill.hold { border-color: color-mix(in srgb, var(--hold) 48%, var(--line)); background: color-mix(in srgb, var(--hold) 14%, transparent); color: var(--hold); }
 h1 { margin: 0.45rem 0px 0px; max-width: 11ch; font-size: clamp(2.7rem, 6vw, 4.8rem); font-weight: 500; letter-spacing: -0.045em; line-height: 1.08; }
 .meta, .when, .desc { max-width: 38rem; }
 .meta { margin: 1rem 0px 0px; color: var(--muted); font-size: 0.95rem; }
@@ -205,7 +206,9 @@ ol.steps li.ahead { color: var(--muted); }
 .row time .utc { color: var(--amber); }
 .row h3 { margin: 0px; font-size: 1.35rem; font-weight: 500; letter-spacing: -0.02em; }
 .row p { margin: 0.2rem 0px 0px; color: var(--muted); }
-.row .until { justify-self: end; }
+.row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; min-width: 5.5rem; }
+.row-side .pill { margin: 0; }
+.row-side .until { margin: 0; text-align: right; }
 .until { font-variant-numeric: tabular-nums; white-space: nowrap; }
 footer { padding: 2.4rem 0px 3rem; color: var(--muted); font-size: 0.88rem; }
 footer a { color: var(--ink); }
@@ -220,6 +223,7 @@ dialog::backdrop { background: var(--backdrop); }
 .detail-grid h3 { margin: 0px; font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .detail-lead { margin: 0.7rem 0px 0px; font-size: 1.35rem; }
 .detail-copy { margin: 0.6rem 0px 0px; color: var(--muted); }
+.detail-copy.is-status { margin-top: 0.45rem; color: var(--muted); font-size: 0.92rem; }
 dialog .shot { margin-top: 1rem; }
 dl { display: grid; grid-template-columns: 7.5rem minmax(0px, 1fr); gap: 0.45rem 0.8rem; margin: 0.9rem 0px 0px; }
 dt, dd { margin: 0px; }
@@ -238,6 +242,8 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .hero, .hero-top, .hero-top:has(#shot:not([hidden])) { grid-template-columns: 1fr; }
   .row { grid-template-columns: minmax(0px, 1fr) auto auto; }
   .row time { grid-column: 1 / -1; }
+  .row-side { align-items: flex-start; min-width: 0; }
+  .row-side .until { text-align: left; }
   .count { gap: 0.45rem; }
   .count div { padding: 0.9rem 0.2rem 0.75rem; }
   h1 { max-width: none; }

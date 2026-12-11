@@ -111,12 +111,47 @@ function isPlain() {
   return audience === "plain";
 }
 
+function statusKind(name) {
+  const label = String(name || "").toLowerCase();
+  if (label.includes("scrub")) return "scrub";
+  if (label.includes("hold")) return "hold";
+  if (label.includes("partial")) return "partial";
+  if (label.includes("fail")) return "failure";
+  if (label.includes("success")) return "success";
+  if (label.includes("in flight") || label.includes("flight")) return "flight";
+  if (label.includes("go")) return "go";
+  if (label.includes("to be confirmed") || label === "tbc") return "tbc";
+  if (label.includes("to be determined") || label === "tbd") return "tbd";
+  return "other";
+}
+
 function statusClass(name) {
-  const label = name.toLowerCase();
-  if (label.includes("fail") || label.includes("hold") || label.includes("scrub")) return "hold";
-  if (label.includes("success") || label.includes("go")) return "go";
-  if (label.includes("flight")) return "go";
+  const kind = statusKind(name);
+  if (kind === "scrub" || kind === "hold" || kind === "failure" || kind === "partial") return "hold";
+  if (kind === "go" || kind === "success" || kind === "flight") return "go";
   return "tbd";
+}
+
+function statusLabel(launch) {
+  const kind = statusKind(launch?.status);
+  const plain = isPlain();
+  if (kind === "go") return "Go";
+  if (kind === "hold") return "Hold";
+  if (kind === "scrub") return "Scrub";
+  if (kind === "tbc") return "TBC";
+  if (kind === "tbd") return "TBD";
+  if (kind === "flight") return "In flight";
+  if (kind === "success") return plain ? "Succeeded" : "Success";
+  if (kind === "failure") return plain ? "Failed" : "Failure";
+  if (kind === "partial") return plain ? "Partly worked" : "Partial";
+  return String(launch?.status || (plain ? "Status unknown" : "Unknown")).trim() || "Unknown";
+}
+
+function paintStatus(node, launch) {
+  if (!node) return;
+  node.textContent = statusLabel(launch);
+  node.className = `pill ${statusClass(launch.status)}`;
+  node.title = launch?.status ? String(launch.status) : "";
 }
 
 function clockPassed(launch) {
@@ -233,11 +268,29 @@ function landingClause(launch) {
   return isPlain() ? "A landing result was not reported." : "Landing result not reported.";
 }
 
+function statusHint(launch) {
+  const kind = statusKind(launch?.status);
+  if (kind === "go") {
+    return isPlain() ? "Cleared to launch on the current time." : "Go for the current T-0.";
+  }
+  if (kind === "hold") {
+    const reason = String(launch.holdReason || "").trim();
+    if (reason) return isPlain() ? `On hold — ${reason}` : `Hold — ${reason}`;
+    return isPlain() ? "On hold for now." : "On hold.";
+  }
+  if (kind === "scrub") {
+    const reason = String(launch.holdReason || launch.failReason || "").trim();
+    if (reason) return isPlain() ? `Scrubbed — ${reason}` : `Scrub — ${reason}`;
+    return isPlain() ? "This attempt was scrubbed." : "Scrubbed.";
+  }
+  return "";
+}
+
 function resultSentence(launch) {
   const outcome = outcomeOf(launch);
   const landing = landingClause(launch);
   const reason = String(launch.failReason || "").trim();
-  const detail = String(launch.statusDetail || "").trim();
+  if (outcome === "upcoming") return statusHint(launch);
   if (outcome === "inflight") {
     const marks = flightMarks(launch);
     if (marks.length) {
@@ -252,28 +305,28 @@ function resultSentence(launch) {
     const lead = isPlain()
       ? "It did launch, and the mission is still going."
       : "Liftoff confirmed. The mission is in flight.";
-    return [liftoffPhrase(launch), lead, landing, isPlain() ? "" : detail].filter(Boolean).join(" ");
+    return [liftoffPhrase(launch), lead, landing].filter(Boolean).join(" ");
   }
   if (outcome === "unconfirmed") {
     return isPlain()
       ? "The liftoff time has passed. There is no word yet on whether it actually launched."
-      : "The planned liftoff time has passed. Launch Library has not confirmed liftoff.";
+      : "The planned liftoff time has passed. Liftoff is not confirmed yet.";
   }
   if (outcome === "success") {
     const lead = isPlain()
       ? "The launch worked. The rocket got what it was carrying onto the planned path."
-      : detail || "Launch successful.";
+      : "Launch successful.";
     return [lead, landing].filter(Boolean).join(" ");
   }
   if (outcome === "failure") {
     const lead = isPlain() ? "The launch failed." : "Launch failed.";
-    return [lead, reason || (isPlain() ? "" : detail), landing].filter(Boolean).join(" ");
+    return [lead, reason, landing].filter(Boolean).join(" ");
   }
   if (outcome === "partial") {
     const lead = isPlain() ? "Part of the mission worked, and part did not." : "Partial failure.";
-    return [lead, reason || (isPlain() ? "" : detail), landing].filter(Boolean).join(" ");
+    return [lead, reason, landing].filter(Boolean).join(" ");
   }
-  if (outcome === "past") return [detail || launch.status, landing].filter(Boolean).join(" ");
+  if (outcome === "past") return [statusLabel(launch), landing].filter(Boolean).join(" ");
   return "";
 }
 
@@ -281,10 +334,7 @@ function shortResult(launch) {
   const outcome = outcomeOf(launch);
   if (outcome === "inflight") return "In flight";
   if (outcome === "unconfirmed") return isPlain() ? "No word yet" : "Unconfirmed";
-  if (outcome === "success") return isPlain() ? "Succeeded" : "Success";
-  if (outcome === "failure") return isPlain() ? "Failed" : "Failure";
-  if (outcome === "partial") return isPlain() ? "Partly worked" : "Partial";
-  return launch.status || "Finished";
+  return statusLabel(launch);
 }
 
 function progressSteps(launch) {
@@ -1248,8 +1298,7 @@ function fillDetail(launch) {
   const rocket = launch.rocketInfo || {};
 
   detailTitle.textContent = launch.name;
-  detailStatus.textContent = launch.status;
-  detailStatus.className = `pill ${statusClass(launch.status)}`;
+  paintStatus(detailStatus, launch);
   paintFavButton(detailFav, launch);
   fillWhen(detailWhen, launch);
   fillSlipNote(detailSlipNote, launch);
@@ -1268,6 +1317,9 @@ function fillDetail(launch) {
     detailUntil.textContent = shortResult(launch);
   }
   setText(detailResult, resultSentence(launch));
+  if (detailResult) {
+    detailResult.classList.toggle("is-status", outcome === "upcoming" && Boolean(statusHint(launch)));
+  }
 
   if (launch.image) {
     detailPhoto.src = launch.image;
@@ -1355,8 +1407,7 @@ function showNext(launch) {
   title.textContent = names.mission;
   vehicle.textContent = names.vehicle;
   vehicle.hidden = !names.vehicle;
-  pill.textContent = launch.status;
-  pill.className = `pill ${statusClass(launch.status)}`;
+  paintStatus(pill, launch);
   paintFavButton(heroFav, launch);
   meta.textContent = metaLine(launch);
   fillWhen(when, launch);
@@ -1366,6 +1417,9 @@ function showNext(launch) {
   const outcome = outcomeOf(launch);
   setText(brief, outcome === "upcoming" && isPlain() ? plainBrief(launch) : "");
   setText(outcomeEl, resultSentence(launch));
+  if (outcomeEl) {
+    outcomeEl.classList.toggle("is-status", outcome === "upcoming" && Boolean(statusHint(launch)));
+  }
   setDescription(missionCopy(launch));
   if (outcome === "inflight" || outcome === "unconfirmed") openNext.textContent = isPlain() ? "Where it is" : "Flight status";
   else if (outcome !== "upcoming") openNext.textContent = isPlain() ? "How it went" : "Mission result";
@@ -1447,6 +1501,12 @@ function showList(launches) {
       copy.append(slip);
     }
 
+    const side = document.createElement("div");
+    side.className = "row-side";
+    const status = document.createElement("p");
+    paintStatus(status, launch);
+    side.append(status);
+
     const until = document.createElement("p");
     until.className = "until";
     if (phaseOf(launch) === "upcoming") {
@@ -1458,9 +1518,12 @@ function showList(launches) {
     } else {
       until.dataset.result = "1";
       until.textContent = shortResult(launch);
+      // Past/result text already names the outcome; keep the pill as the color cue.
+      until.hidden = statusLabel(launch) === until.textContent;
     }
+    side.append(until);
 
-    item.append(time, copy, makeFavButton(launch), until);
+    item.append(time, copy, makeFavButton(launch), side);
     item.tabIndex = 0;
     item.setAttribute("role", "button");
     item.addEventListener("click", () => openDetail(launch));
