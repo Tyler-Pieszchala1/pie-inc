@@ -122,11 +122,11 @@ g.pie-edge { pointer-events: none; }
 .hero-top:has(#shot:not([hidden])) { grid-template-columns: minmax(0px, 1.05fr) minmax(16rem, 0.95fr); }
 .hero-kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
 .eyebrow, .later h2 { margin: 0px; color: var(--muted); font-size: 0.75rem; letter-spacing: 0.14em; text-transform: uppercase; }
-.toolbar { position: sticky; top: var(--shell-banner-offset); z-index: 8; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem 1.5rem; margin-top: 0.75rem; padding: 0.55rem 0px 0.85rem; background: transparent; border-bottom: 1px solid var(--line); }
+.toolbar { position: sticky; top: var(--shell-banner-offset); z-index: 8; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem 1.5rem; margin-top: 0.75rem; padding: 0.55rem 0px 0.85rem; background: var(--bg); border-bottom: 1px solid var(--line); }
 .audience, .filters { display: flex; align-items: center; }
 .audience, .view { position: relative; padding: 0.18rem; border: 1px solid var(--line); border-radius: 999px; }
-.toolbar .audience, .toolbar .view { background: color-mix(in srgb, var(--card) 55%, transparent); }
-.toolbar .settings-open { background: color-mix(in srgb, var(--card) 55%, transparent); }
+.toolbar .audience, .toolbar .view { background: var(--card); }
+.toolbar .settings-open { background: var(--card); }
 .view { display: flex; align-items: center; }
 .tip { position: absolute; left: 0px; top: calc(100% + 0.35rem); z-index: 4; width: max-content; max-width: 16rem; margin: 0px; padding: 0.15rem 0.35rem 0.2rem 0px; background: var(--bg); color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.84rem; line-height: 1.35; white-space: normal; opacity: 0; visibility: hidden; pointer-events: none; }
 .audience:has([data-audience="plain"]:hover) #tip-plain, .audience:has([data-audience="plain"]:focus-visible) #tip-plain, .audience:has([data-audience="technical"]:hover) #tip-technical, .audience:has([data-audience="technical"]:focus-visible) #tip-technical { opacity: 1; visibility: visible; }
