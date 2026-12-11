@@ -267,12 +267,33 @@
           </div>
           <div class="grades-course-actions">
             <button class="details" id="grades-course-add" type="button">Add course</button>
+            <button class="details" id="grades-export-open" type="button">Export</button>
             <button class="grade-remove" id="grades-course-remove" type="button">Remove</button>
           </div>
         </div>
       </div>
       <p class="grades-lead">Set up categories, enter scores, drop the lowest, and see what you still need on the work left.</p>
     </section>
+
+    <dialog id="grades-export" aria-labelledby="grades-export-title">
+      <div class="grades-export-top">
+        <h2 id="grades-export-title">Export grades</h2>
+        <button class="close" id="grades-export-close" type="button">Close</button>
+      </div>
+      <p class="grades-hint">Pick courses to download as a CSV you can open in a spreadsheet or print.</p>
+      <div class="grades-export-tools">
+        <button class="grade-exempt" id="grades-export-all" type="button">Select all</button>
+        <button class="grade-exempt" id="grades-export-none" type="button">Clear</button>
+      </div>
+      <fieldset class="grades-export-list" id="grades-export-list">
+        <legend class="visually-hidden">Courses to export</legend>
+      </fieldset>
+      <p class="grades-note" id="grades-export-note" hidden></p>
+      <div class="grades-export-actions">
+        <button class="watch" id="grades-export-download" type="button">Download CSV</button>
+        <button class="details" id="grades-export-cancel" type="button">Cancel</button>
+      </div>
+    </dialog>
 
     <div class="grades-layout">
       <div class="grades-main">
