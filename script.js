@@ -15,6 +15,7 @@ const pill = document.querySelector("#pill");
 const meta = document.querySelector("#meta");
 const brief = document.querySelector("#brief");
 const when = document.querySelector("#when");
+const slipNote = document.querySelector("#slip-note");
 const desc = document.querySelector("#desc");
 const more = document.querySelector("#more");
 const watch = document.querySelector("#watch");
@@ -33,6 +34,7 @@ const detail = document.querySelector("#detail");
 const detailTitle = document.querySelector("#detail-title");
 const detailStatus = document.querySelector("#detail-status");
 const detailWhen = document.querySelector("#detail-when");
+const detailSlipNote = document.querySelector("#detail-slip-note");
 const detailUntil = document.querySelector("#detail-until");
 const detailShot = document.querySelector("#detail-shot");
 const detailPhoto = document.querySelector("#detail-photo");
@@ -145,6 +147,62 @@ function isHotLaunch(launch) {
   if (phaseOf(launch) !== "upcoming" || !launch.net) return false;
   const delta = new Date(launch.net).getTime() - Date.now();
   return delta <= HOT_WINDOW_MS && delta >= -60 * 1000;
+}
+
+// Last-seen NET by launch id — used only to notice a schedule move in-session.
+const seenNets = new Map();
+const slippedIds = new Set();
+
+function rememberNets(list) {
+  (list || []).forEach((launch) => {
+    if (!launch || !launch.id || !launch.net) return;
+    seenNets.set(launch.id, launch.net);
+  });
+}
+
+function markNetMoves(list) {
+  (list || []).forEach((launch) => {
+    if (!launch || !launch.id || !launch.net) return;
+    const prior = seenNets.get(launch.id);
+    if (prior && prior !== launch.net) slippedIds.add(launch.id);
+    const reason = String(launch.holdReason || "").trim();
+    const status = String(launch.status || "").toLowerCase();
+    const holding = status.includes("hold") || status.includes("scrub");
+    // Drop the in-session slip mark once upstream no longer explains a hold/scrub.
+    if (!reason && !holding) slippedIds.delete(launch.id);
+  });
+}
+
+function scheduleMoved(launch) {
+  if (!launch || !launch.id) return false;
+  if (slippedIds.has(launch.id)) return true;
+  const status = String(launch.status || "").toLowerCase();
+  return status.includes("hold") || status.includes("scrub");
+}
+
+// Slim cache holdReason only. Empty → hide the note (no invented copy).
+function slipReasonText(launch) {
+  if (!launch || phaseOf(launch) !== "upcoming") return "";
+  if (!scheduleMoved(launch)) return "";
+  return String(launch.holdReason || "").trim();
+}
+
+function fillSlipNote(node, launch) {
+  if (!node) return;
+  const reason = slipReasonText(launch);
+  if (!reason) {
+    node.replaceChildren();
+    node.hidden = true;
+    return;
+  }
+  const label = document.createElement("span");
+  label.className = "slip-label";
+  label.textContent = isPlain() ? "Why it moved" : "Why this slipped";
+  const body = document.createElement("span");
+  body.className = "slip-reason";
+  body.textContent = reason;
+  node.replaceChildren(label, body);
+  node.hidden = false;
 }
 
 function hasHotLaunch(list) {
@@ -1194,6 +1252,7 @@ function fillDetail(launch) {
   detailStatus.className = `pill ${statusClass(launch.status)}`;
   paintFavButton(detailFav, launch);
   fillWhen(detailWhen, launch);
+  fillSlipNote(detailSlipNote, launch);
   const outcome = outcomeOf(launch);
   delete detailUntil.dataset.net;
   delete detailUntil.dataset.up;
@@ -1301,6 +1360,7 @@ function showNext(launch) {
   paintFavButton(heroFav, launch);
   meta.textContent = metaLine(launch);
   fillWhen(when, launch);
+  fillSlipNote(slipNote, launch);
   setText(boosterLineEl, boosterTag(launch.booster));
   setText(routeLine, routeText(launch));
   const outcome = outcomeOf(launch);
@@ -1379,6 +1439,12 @@ function showList(launches) {
       booster.className = "booster-tag";
       booster.textContent = tag;
       copy.append(booster);
+    }
+    if (slipReasonText(launch)) {
+      const slip = document.createElement("p");
+      slip.className = "slip-note";
+      fillSlipNote(slip, launch);
+      copy.append(slip);
     }
 
     const until = document.createElement("p");
@@ -2583,11 +2649,14 @@ function applyLaunchData(data, quiet, options) {
   pastError = Boolean(data.pastError);
   const wasStale = savedList;
   savedList = Boolean(data.stale);
-  launches = (data.launches || []).filter((launch) => {
+  const incoming = (data.launches || []).filter((launch) => {
     if (!launch.net) return false;
     if (phaseOf(launch) !== "upcoming") return true;
     return new Date(launch.net).getTime() > Date.now() - 60 * 1000;
   });
+  markNetMoves(incoming);
+  launches = incoming;
+  rememberNets(launches);
 
   if (!launches.length) {
     loading.hidden = true;
