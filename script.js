@@ -70,6 +70,12 @@ const detailAudience = document.querySelector("#detail-audience");
 const listNote = document.querySelector(".list-note");
 const empty = document.querySelector("#empty");
 const detailRocketLink = document.querySelector("#detail-rocket-link");
+const favoritesFilter = document.querySelector("#favorites-filter");
+const heroFav = document.querySelector("#hero-fav");
+const detailFav = document.querySelector("#detail-fav");
+
+const FAVORITES_KEY = "launch-favorites";
+const FAVORITES_ONLY_KEY = "launch-favorites-only";
 
 let launches = [];
 let pastError = false;
@@ -79,6 +85,8 @@ let nextLaunch = null;
 let openLaunch = null;
 let choice = { when: "all", who: new Set(), where: new Set(), rocket: new Set() };
 let audience = "plain";
+let favorites = new Set();
+let favoritesOnly = false;
 
 try {
   const saved = localStorage.getItem("launch-audience");
@@ -1176,6 +1184,7 @@ function fillDetail(launch) {
   detailTitle.textContent = launch.name;
   detailStatus.textContent = launch.status;
   detailStatus.className = `pill ${statusClass(launch.status)}`;
+  paintFavButton(detailFav, launch);
   fillWhen(detailWhen, launch);
   const outcome = outcomeOf(launch);
   delete detailUntil.dataset.net;
@@ -1281,6 +1290,7 @@ function showNext(launch) {
   vehicle.hidden = !names.vehicle;
   pill.textContent = launch.status;
   pill.className = `pill ${statusClass(launch.status)}`;
+  paintFavButton(heroFav, launch);
   meta.textContent = metaLine(launch);
   fillWhen(when, launch);
   setText(boosterLineEl, boosterTag(launch.booster));
@@ -1309,6 +1319,19 @@ function showNext(launch) {
   } else {
     shot.hidden = true;
   }
+}
+
+function makeFavButton(launch) {
+  const button = document.createElement("button");
+  button.className = "fav";
+  button.type = "button";
+  paintFavButton(button, launch);
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    toggleFavorite(launch);
+  });
+  return button;
 }
 
 function showList(launches) {
@@ -1363,7 +1386,7 @@ function showList(launches) {
       until.textContent = shortResult(launch);
     }
 
-    item.append(time, copy, until);
+    item.append(time, copy, makeFavButton(launch), until);
     item.tabIndex = 0;
     item.setAttribute("role", "button");
     item.addEventListener("click", () => openDetail(launch));
@@ -1575,8 +1598,95 @@ function saveChoice() {
   }
 }
 
+function readFavorites() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FAVORITES_KEY) || "[]");
+    favorites = new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === "string" && id) : []);
+  } catch (error) {
+    favorites = new Set();
+  }
+  try {
+    favoritesOnly = localStorage.getItem(FAVORITES_ONLY_KEY) === "1";
+  } catch (error) {
+    favoritesOnly = false;
+  }
+}
+
+function saveFavorites() {
+  try {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify([...favorites]));
+  } catch (error) {
+    // Favorites still work for this visit if storage is blocked.
+  }
+}
+
+function saveFavoritesOnly() {
+  try {
+    if (favoritesOnly) localStorage.setItem(FAVORITES_ONLY_KEY, "1");
+    else localStorage.removeItem(FAVORITES_ONLY_KEY);
+  } catch (error) {
+    // The filter still works for this visit if storage is blocked.
+  }
+}
+
+function isFavorite(launch) {
+  return Boolean(launch && launch.id && favorites.has(launch.id));
+}
+
+function paintFavButton(button, launch) {
+  if (!button) return;
+  if (!launch || !launch.id) {
+    button.hidden = true;
+    return;
+  }
+  const on = isFavorite(launch);
+  button.hidden = false;
+  button.dataset.launchId = launch.id;
+  button.setAttribute("aria-pressed", on ? "true" : "false");
+  button.setAttribute("aria-label", on ? "Remove from favorites" : "Add to favorites");
+  button.textContent = on ? "Favorited" : "Favorite";
+}
+
+function syncFavButtons() {
+  paintFavButton(heroFav, nextLaunch);
+  paintFavButton(detailFav, openLaunch);
+  document.querySelectorAll(".row .fav").forEach((button) => {
+    const on = favorites.has(button.dataset.launchId);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    button.setAttribute("aria-label", on ? "Remove from favorites" : "Add to favorites");
+    button.textContent = on ? "Favorited" : "Favorite";
+  });
+  if (favoritesFilter) {
+    favoritesFilter.setAttribute("aria-pressed", favoritesOnly ? "true" : "false");
+  }
+}
+
+function setFavorite(launch, on) {
+  if (!launch || !launch.id) return;
+  if (on) favorites.add(launch.id);
+  else favorites.delete(launch.id);
+  saveFavorites();
+  if (favoritesOnly) render();
+  else syncFavButtons();
+}
+
+function toggleFavorite(launch) {
+  setFavorite(launch, !isFavorite(launch));
+}
+
+function setFavoritesOnly(next) {
+  favoritesOnly = Boolean(next);
+  saveFavoritesOnly();
+  syncFavButtons();
+  if (launches.length) render();
+}
+
 function choiceCount() {
   return choice.who.size + choice.where.size + choice.rocket.size + (choice.when === "all" ? 0 : 1);
+}
+
+function isNarrowed() {
+  return choiceCount() > 0 || favoritesOnly;
 }
 
 function updateSettingsButton() {
@@ -1689,6 +1799,7 @@ function refreshAvailability() {
 }
 
 function matchesFilter(launch) {
+  if (favoritesOnly && !isFavorite(launch)) return false;
   return matchesExcept(launch, null);
 }
 
@@ -1698,8 +1809,11 @@ function viewLabel() {
   return "upcoming";
 }
 
-function emptyMessage(narrowed) {
-  if (narrowed) return "Nothing matches these settings.";
+function emptyMessage() {
+  if (favoritesOnly && !favorites.size) return "No favorites yet. Mark a launch with Favorite.";
+  if (favoritesOnly && choiceCount() > 0) return "No favorites match these settings.";
+  if (favoritesOnly) return "No favorites in this view.";
+  if (choiceCount() > 0) return "Nothing matches these settings.";
   if (view === "inflight") return "Nothing is in flight right now.";
   if (view === "past" && pastError) return "Recent launches are not available right now. Refresh in a minute.";
   if (view === "past") return "No past launches were listed.";
@@ -1709,16 +1823,18 @@ function emptyMessage(narrowed) {
 function render() {
   const pool = catalog();
   const shown = sortForView(pool.filter(matchesFilter));
-  const narrowed = choiceCount() > 0;
+  const narrowed = isNarrowed();
   statusLine.textContent = narrowed ? `${shown.length} of ${pool.length}` : `${pool.length} ${viewLabel()}`;
   savedNote.hidden = !savedList;
   updateSettingsButton();
-  empty.textContent = emptyMessage(narrowed);
+  syncFavButtons();
+  empty.textContent = emptyMessage();
   eyebrow.textContent = view === "inflight" ? "In flight" : view === "past" ? "Most recent" : "Next launch";
   laterTitle.textContent = view === "inflight" ? "Also in flight" : view === "past" ? "Earlier" : "After that";
 
   if (!shown.length) {
     nextLaunch = null;
+    paintFavButton(heroFav, null);
     hero.hidden = true;
     later.hidden = true;
     empty.hidden = false;
@@ -1826,7 +1942,9 @@ themeBar.addEventListener("click", (event) => {
 setTheme(theme);
 
 readChoice();
+readFavorites();
 setWhen(choice.when);
+syncFavButtons();
 
 settingsOpen.addEventListener("click", () => {
   const open = settingsPanel.hidden;
@@ -1845,6 +1963,24 @@ settingsClear.addEventListener("click", () => {
   refreshAvailability();
   saveChoice();
   render();
+});
+
+favoritesFilter.addEventListener("click", () => {
+  setFavoritesOnly(!favoritesOnly);
+});
+
+heroFav.addEventListener("click", (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  if (!nextLaunch) return;
+  toggleFavorite(nextLaunch);
+});
+
+detailFav.addEventListener("click", (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  if (!openLaunch) return;
+  toggleFavorite(openLaunch);
 });
 
 whenChoices.addEventListener("click", (event) => {
