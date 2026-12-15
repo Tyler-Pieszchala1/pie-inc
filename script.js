@@ -1321,11 +1321,13 @@ function fillDetail(launch) {
     detailResult.classList.toggle("is-status", outcome === "upcoming" && Boolean(statusHint(launch)));
   }
 
-  if (launch.image) {
-    detailPhoto.src = launch.image;
+  const detailImageUrl = safeHttpsUrl(launch.image);
+  if (detailImageUrl) {
+    detailPhoto.src = detailImageUrl;
     detailPhoto.alt = launch.name;
     detailShot.hidden = false;
   } else {
+    detailPhoto.removeAttribute("src");
     detailShot.hidden = true;
   }
 
@@ -1434,11 +1436,13 @@ function showNext(launch) {
     watch.hidden = true;
   }
 
-  if (launch.image) {
-    photo.src = launch.image;
+  const imageUrl = safeHttpsUrl(launch.image);
+  if (imageUrl) {
+    photo.src = imageUrl;
     photo.alt = launch.name;
     shot.hidden = false;
   } else {
+    photo.removeAttribute("src");
     shot.hidden = true;
   }
 }
