@@ -596,11 +596,21 @@
     );
   }
 
-  function courseRowsForExport(course) {
+  function csvLine(values) {
+    return values.map(csvEscape).join(",");
+  }
+
+  function courseExportMeta(course) {
     const result = analyzeCourse(course);
-    const current = result.current == null ? "" : String(Math.round(result.current * 100) / 100);
-    const goal = course.goal == null || course.goal === "" ? "" : String(course.goal);
-    const modeLabel = course.scoreMode === "points" ? "Points" : "Percent";
+    return {
+      name: course.name || "Untitled course",
+      current: result.current == null ? "" : String(Math.round(result.current * 100) / 100),
+      goal: course.goal == null || course.goal === "" ? "" : String(course.goal),
+      modeLabel: course.scoreMode === "points" ? "Points" : "Percent",
+    };
+  }
+
+  function courseItemRowsForExport(course) {
     const rows = [];
 
     course.categories.forEach((category) => {
@@ -616,14 +626,14 @@
               ? String(Math.round(meta.courseWeight * 100) / 100)
               : "";
         rows.push([
-          course.name || "Untitled course",
-          current,
-          goal,
-          modeLabel,
           category.name || "Untitled",
           category.weight == null || category.weight === "" ? "" : String(category.weight),
           item.name || "Untitled",
-          course.scoreMode === "percent" && percent != null ? String(Math.round(percent * 100) / 100) : course.scoreMode === "percent" ? String(item.score || "") : "",
+          course.scoreMode === "percent" && percent != null
+            ? String(Math.round(percent * 100) / 100)
+            : course.scoreMode === "percent"
+              ? String(item.score || "")
+              : "",
           course.scoreMode === "points" ? String(item.earned || "") : "",
           course.scoreMode === "points" ? String(item.possible || "") : "",
           weightValue,
@@ -632,46 +642,48 @@
       });
     });
 
-    if (!rows.length) {
-      rows.push([
-        course.name || "Untitled course",
-        current,
-        goal,
-        modeLabel,
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-      ]);
-    }
     return rows;
   }
 
+  const EXPORT_ITEM_HEADER = [
+    "Category",
+    "Category weight %",
+    "Item",
+    "Score %",
+    "Earned",
+    "Possible",
+    "Item weight %",
+    "Status",
+  ];
+
+  function appendCourseSection(lines, course) {
+    const meta = courseExportMeta(course);
+    if (lines.length) lines.push("");
+    lines.push(csvLine(["Class", meta.name]));
+    lines.push(csvLine(["Current %", meta.current]));
+    lines.push(csvLine(["Goal %", meta.goal]));
+    lines.push(csvLine(["Score mode", meta.modeLabel]));
+    lines.push("");
+    lines.push(csvLine(EXPORT_ITEM_HEADER));
+    const rows = courseItemRowsForExport(course);
+    if (!rows.length) {
+      lines.push(csvLine(["No items"]));
+      return;
+    }
+    rows.forEach((row) => lines.push(csvLine(row)));
+  }
+
   function buildExportCsv(courses) {
-    const header = [
-      "Course",
-      "Current %",
-      "Goal %",
-      "Score mode",
-      "Category",
-      "Category weight %",
-      "Item",
-      "Score %",
-      "Earned",
-      "Possible",
-      "Item weight %",
-      "Status",
-    ];
-    const lines = [header.map(csvEscape).join(",")];
-    courses.forEach((course) => {
-      courseRowsForExport(course).forEach((row) => {
-        lines.push(row.map(csvEscape).join(","));
+    const lines = [];
+    if (courses.length > 1) {
+      lines.push(csvLine(["Courses"]));
+      lines.push(csvLine(["Course", "Current %", "Goal %", "Score mode"]));
+      courses.forEach((course) => {
+        const meta = courseExportMeta(course);
+        lines.push(csvLine([meta.name, meta.current, meta.goal, meta.modeLabel]));
       });
-    });
+    }
+    courses.forEach((course) => appendCourseSection(lines, course));
     return `${lines.join("\r\n")}\r\n`;
   }
 
