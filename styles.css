@@ -320,6 +320,7 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .grades-mode .segment { border: 0; border-radius: 999px; padding: 0.38rem 0.75rem; background: transparent; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.84rem; cursor: pointer; }
 .grades-mode .segment[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .grades-course-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.55rem; padding-bottom: 0.15rem; }
+.grades-course-actions .details:disabled { opacity: 0.4; cursor: default; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 #grades-export,
 #grades-remove-course { width: min(26rem, 100% - 1.5rem); max-height: min(36rem, 100% - 1.5rem); }
