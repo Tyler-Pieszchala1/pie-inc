@@ -568,12 +568,6 @@
     return analyzeCourse(activeCourse());
   }
 
-  function csvEscape(value) {
-    const text = value == null ? "" : String(value);
-    if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-    return text;
-  }
-
   function itemStatus(item, dropMap, mode) {
     if (item.exempt) return "Exempt";
     if (dropMap.has(item.id)) return "Dropped";
@@ -594,10 +588,6 @@
         .slice(0, dropN)
         .map((entry) => entry.item.id)
     );
-  }
-
-  function csvLine(values) {
-    return values.map(csvEscape).join(",");
   }
 
   function courseExportMeta(course) {
@@ -656,35 +646,253 @@
     "Status",
   ];
 
-  function appendCourseSection(lines, course) {
-    const meta = courseExportMeta(course);
-    if (lines.length) lines.push("");
-    lines.push(csvLine(["Class", meta.name]));
-    lines.push(csvLine(["Current %", meta.current]));
-    lines.push(csvLine(["Goal %", meta.goal]));
-    lines.push(csvLine(["Score mode", meta.modeLabel]));
-    lines.push("");
-    lines.push(csvLine(EXPORT_ITEM_HEADER));
-    const rows = courseItemRowsForExport(course);
-    if (!rows.length) {
-      lines.push(csvLine(["No items"]));
-      return;
-    }
-    rows.forEach((row) => lines.push(csvLine(row)));
+  function xmlEscape(value) {
+    return String(value ?? "")
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
-  function buildExportCsv(courses) {
-    const lines = [];
-    if (courses.length > 1) {
-      lines.push(csvLine(["Courses"]));
-      lines.push(csvLine(["Course", "Current %", "Goal %", "Score mode"]));
-      courses.forEach((course) => {
-        const meta = courseExportMeta(course);
-        lines.push(csvLine([meta.name, meta.current, meta.goal, meta.modeLabel]));
-      });
+  function excelSheetName(name, used) {
+    const cleaned = String(name || "Untitled course")
+      .replace(/[:\\/?*[\]]/g, " ")
+      .replace(/'/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const base = (cleaned || "Untitled course").slice(0, 31);
+    let candidate = base;
+    let n = 2;
+    while (used.has(candidate.toLowerCase())) {
+      const suffix = ` (${n})`;
+      candidate = `${base.slice(0, Math.max(1, 31 - suffix.length))}${suffix}`;
+      n += 1;
     }
-    courses.forEach((course) => appendCourseSection(lines, course));
-    return `${lines.join("\r\n")}\r\n`;
+    used.add(candidate.toLowerCase());
+    return candidate;
+  }
+
+  function colLetter(index) {
+    let n = index + 1;
+    let letters = "";
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      letters = String.fromCharCode(65 + rem) + letters;
+      n = Math.floor((n - 1) / 26);
+    }
+    return letters;
+  }
+
+  function xlsxCell(ref, value) {
+    if (value == null || value === "") return `<c r="${ref}"/>`;
+    const text = String(value);
+    if (/^-?\d+(\.\d+)?$/.test(text)) {
+      return `<c r="${ref}"><v>${text}</v></c>`;
+    }
+    const space = /^\s|\s$/.test(text) ? ' xml:space="preserve"' : "";
+    return `<c r="${ref}" t="inlineStr"><is><t${space}>${xmlEscape(text)}</t></is></c>`;
+  }
+
+  function xlsxRow(rowIndex, values) {
+    const cells = values.map((value, col) => xlsxCell(`${colLetter(col)}${rowIndex}`, value)).join("");
+    return `<row r="${rowIndex}">${cells}</row>`;
+  }
+
+  function courseSheetXml(course) {
+    const meta = courseExportMeta(course);
+    const rows = [
+      xlsxRow(1, ["Class", meta.name]),
+      xlsxRow(2, ["Current %", meta.current]),
+      xlsxRow(3, ["Goal %", meta.goal]),
+      xlsxRow(4, ["Score mode", meta.modeLabel]),
+      xlsxRow(6, EXPORT_ITEM_HEADER),
+    ];
+    const items = courseItemRowsForExport(course);
+    if (!items.length) rows.push(xlsxRow(7, ["No items"]));
+    else items.forEach((item, index) => rows.push(xlsxRow(7 + index, item)));
+    return (
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+      `<sheetViews><sheetView workbookViewId="0"><pane ySplit="6" topLeftCell="A7" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+      `<cols>` +
+      `<col min="1" max="1" width="18" customWidth="1"/>` +
+      `<col min="2" max="2" width="18" customWidth="1"/>` +
+      `<col min="3" max="3" width="22" customWidth="1"/>` +
+      `<col min="4" max="8" width="16" customWidth="1"/>` +
+      `</cols>` +
+      `<sheetData>${rows.join("")}</sheetData>` +
+      `</worksheet>`
+    );
+  }
+
+  function utf8Bytes(text) {
+    return new TextEncoder().encode(text);
+  }
+
+  function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (let i = 0; i < bytes.length; i += 1) {
+      crc ^= bytes[i];
+      for (let bit = 0; bit < 8; bit += 1) {
+        crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function zipStore(files) {
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    const now = new Date();
+    const dosTime =
+      (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+    const dosDate =
+      ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+
+    files.forEach((file) => {
+      const nameBytes = utf8Bytes(file.name);
+      const data = typeof file.data === "string" ? utf8Bytes(file.data) : file.data;
+      const crc = crc32(data);
+      const local = new Uint8Array(30 + nameBytes.length);
+      const localView = new DataView(local.buffer);
+      localView.setUint32(0, 0x04034b50, true);
+      localView.setUint16(4, 20, true);
+      localView.setUint16(6, 0x0800, true);
+      localView.setUint16(8, 0, true);
+      localView.setUint16(10, dosTime, true);
+      localView.setUint16(12, dosDate, true);
+      localView.setUint32(14, crc, true);
+      localView.setUint32(18, data.length, true);
+      localView.setUint32(22, data.length, true);
+      localView.setUint16(26, nameBytes.length, true);
+      local.set(nameBytes, 30);
+      locals.push(local, data);
+
+      const central = new Uint8Array(46 + nameBytes.length);
+      const centralView = new DataView(central.buffer);
+      centralView.setUint32(0, 0x02014b50, true);
+      centralView.setUint16(4, 20, true);
+      centralView.setUint16(6, 20, true);
+      centralView.setUint16(8, 0x0800, true);
+      centralView.setUint16(10, 0, true);
+      centralView.setUint16(12, dosTime, true);
+      centralView.setUint16(14, dosDate, true);
+      centralView.setUint32(16, crc, true);
+      centralView.setUint32(20, data.length, true);
+      centralView.setUint32(24, data.length, true);
+      centralView.setUint16(28, nameBytes.length, true);
+      centralView.setUint32(42, offset, true);
+      central.set(nameBytes, 46);
+      centrals.push(central);
+      offset += local.length + data.length;
+    });
+
+    const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+    const end = new Uint8Array(22);
+    const endView = new DataView(end.buffer);
+    endView.setUint32(0, 0x06054b50, true);
+    endView.setUint16(8, files.length, true);
+    endView.setUint16(10, files.length, true);
+    endView.setUint32(12, centralSize, true);
+    endView.setUint32(16, offset, true);
+
+    const out = new Uint8Array(offset + centralSize + 22);
+    let cursor = 0;
+    locals.forEach((part) => {
+      out.set(part, cursor);
+      cursor += part.length;
+    });
+    centrals.forEach((part) => {
+      out.set(part, cursor);
+      cursor += part.length;
+    });
+    out.set(end, cursor);
+    return out;
+  }
+
+  function buildExportXlsx(courses) {
+    const usedNames = new Set();
+    const sheets = courses.map((course, index) => ({
+      name: excelSheetName(courseExportMeta(course).name, usedNames),
+      path: `xl/worksheets/sheet${index + 1}.xml`,
+      xml: courseSheetXml(course),
+      relId: `rId${index + 1}`,
+    }));
+    const styleRelId = `rId${sheets.length + 1}`;
+    const workbookSheets = sheets
+      .map(
+        (sheet, index) =>
+          `<sheet name="${xmlEscape(sheet.name)}" sheetId="${index + 1}" r:id="${sheet.relId}"/>`
+      )
+      .join("");
+    const workbookRels = sheets
+      .map(
+        (sheet) =>
+          `<Relationship Id="${sheet.relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${sheets.indexOf(sheet) + 1}.xml"/>`
+      )
+      .join("");
+    const contentOverrides = sheets
+      .map(
+        (sheet) =>
+          `<Override PartName="/${sheet.path}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+      )
+      .join("");
+
+    return zipStore([
+      {
+        name: "[Content_Types].xml",
+        data:
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+          `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+          `<Default Extension="xml" ContentType="application/xml"/>` +
+          `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
+          `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
+          contentOverrides +
+          `</Types>`,
+      },
+      {
+        name: "_rels/.rels",
+        data:
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+          `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>` +
+          `</Relationships>`,
+      },
+      {
+        name: "xl/workbook.xml",
+        data:
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+          `<sheets>${workbookSheets}</sheets>` +
+          `</workbook>`,
+      },
+      {
+        name: "xl/_rels/workbook.xml.rels",
+        data:
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+          workbookRels +
+          `<Relationship Id="${styleRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+          `</Relationships>`,
+      },
+      {
+        name: "xl/styles.xml",
+        data:
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+          `<fonts count="1"><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font></fonts>` +
+          `<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
+          `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
+          `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
+          `<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>` +
+          `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
+          `</styleSheet>`,
+      },
+      ...sheets.map((sheet) => ({ name: sheet.path, data: sheet.xml })),
+    ]);
   }
 
   function slugifyName(name) {
@@ -699,13 +907,12 @@
   function exportFilename(courses) {
     const stamp = new Date().toISOString().slice(0, 10);
     if (courses.length === 1) {
-      return `pie-grades-${slugifyName(courses[0].name || "untitled")}-${stamp}.csv`;
+      return `pie-grades-${slugifyName(courses[0].name || "untitled")}-${stamp}.xlsx`;
     }
-    return `pie-grades-${stamp}.csv`;
+    return `pie-grades-${stamp}.xlsx`;
   }
 
-  function downloadCsv(filename, csv) {
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  function downloadBlob(filename, blob) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -1722,7 +1929,12 @@
       setExportNote("Pick at least one course to export.");
       return;
     }
-    downloadCsv(exportFilename(courses), buildExportCsv(courses));
+    downloadBlob(
+      exportFilename(courses),
+      new Blob([buildExportXlsx(courses)], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      })
+    );
     closeExportDialog();
   });
 
