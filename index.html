@@ -310,6 +310,30 @@
         </div>
       </div>
       <p class="grades-lead">Set up categories, enter scores, drop the lowest, and see what you still need on the work left.</p>
+      <section class="grades-org" aria-labelledby="grades-org-heading">
+        <div class="grades-board-head">
+          <h2 id="grades-org-heading">Organize courses</h2>
+          <button class="details" id="grades-folder-add" type="button">Add folder</button>
+        </div>
+        <p class="grades-hint">Put courses in folders and file a folder away. Add tags to a course, then filter the list by tag.</p>
+        <div class="grades-tag-filters" id="grades-tag-filters" role="group" aria-label="Filter courses by tag"></div>
+        <div class="grades-folder-list" id="grades-folder-list"></div>
+        <div class="grades-org-active">
+          <label class="grades-course-pick">
+            <span>Folder</span>
+            <select id="grades-course-folder"></select>
+          </label>
+          <div class="grades-course-pick">
+            <span>Tags</span>
+            <div class="grades-course-tags" id="grades-course-tags"></div>
+            <div class="grades-tag-add">
+              <input id="grades-tag-input" type="text" maxlength="24" autocomplete="off" placeholder="Add a tag" spellcheck="false">
+              <button class="details" id="grades-tag-add" type="button">Add tag</button>
+            </div>
+          </div>
+        </div>
+        <p class="grades-note" id="grades-org-note" hidden></p>
+      </section>
     </section>
 
     <dialog id="grades-export" aria-labelledby="grades-export-title">
