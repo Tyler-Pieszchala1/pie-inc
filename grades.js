@@ -50,8 +50,18 @@
   const undoEl = document.querySelector("#grades-undo");
   const undoMsg = document.querySelector("#grades-undo-msg");
   const undoAction = document.querySelector("#grades-undo-action");
+  const folderAdd = document.querySelector("#grades-folder-add");
+  const tagFiltersEl = document.querySelector("#grades-tag-filters");
+  const folderListEl = document.querySelector("#grades-folder-list");
+  const courseFolderEl = document.querySelector("#grades-course-folder");
+  const courseTagsEl = document.querySelector("#grades-course-tags");
+  const tagInputEl = document.querySelector("#grades-tag-input");
+  const tagAddEl = document.querySelector("#grades-tag-add");
+  const orgNoteEl = document.querySelector("#grades-org-note");
   const UNDO_MS = 8000;
   let pendingUndo = null;
+  let loadedFromRealSave = false;
+  let blockDefaultOverwrite = false;
 
   function uid() {
     return `g-${Math.random().toString(36).slice(2, 9)}`;
@@ -230,6 +240,43 @@
     };
   }
 
+  function normalizeTag(value) {
+    return String(value ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 24);
+  }
+
+  function normalizeTags(raw) {
+    const tags = [];
+    const seen = new Set();
+    (Array.isArray(raw) ? raw : []).forEach((entry) => {
+      const tag = normalizeTag(entry);
+      const key = tag.toLowerCase();
+      if (!tag || seen.has(key)) return;
+      seen.add(key);
+      tags.push(tag);
+    });
+    return tags;
+  }
+
+  function normalizeFolders(raw) {
+    const folders = [];
+    const seen = new Set();
+    (Array.isArray(raw) ? raw : []).forEach((entry) => {
+      if (!entry || typeof entry !== "object") return;
+      const id = entry.id ? String(entry.id) : uid();
+      if (seen.has(id)) return;
+      seen.add(id);
+      folders.push({
+        id,
+        name: String(entry.name ?? "").trim() || "Folder",
+        collapsed: Boolean(entry.collapsed),
+      });
+    });
+    return folders;
+  }
+
   function makeCourse(partial) {
     return {
       id: partial?.id || uid(),
@@ -237,6 +284,8 @@
       goal: String(partial?.goal ?? "90"),
       scoreMode: partial?.scoreMode === "points" ? "points" : "percent",
       whatIfs: partial?.whatIfs && typeof partial.whatIfs === "object" ? partial.whatIfs : {},
+      folderId: partial?.folderId ? String(partial.folderId) : null,
+      tags: normalizeTags(partial?.tags),
       categories: Array.isArray(partial?.categories)
         ? partial.categories.map(makeCategory)
         : [
@@ -335,7 +384,7 @@
         }),
       ],
     });
-    return { version: 2, activeCourseId: course.id, courses: [course] };
+    return { version: 2, activeCourseId: course.id, courses: [course], folders: [], tagFilter: "" };
   }
 
   function migrateLegacy(raw) {
@@ -368,28 +417,70 @@
       goal: String(raw.goal ?? "90"),
       categories,
     });
-    return { version: 2, activeCourseId: course.id, courses: [course] };
+    return { version: 2, activeCourseId: course.id, courses: [course], folders: [], tagFilter: "" };
+  }
+
+  function savedCourseList(saved) {
+    if (!saved || !Array.isArray(saved.courses)) return null;
+    const courses = saved.courses.filter((course) => course && typeof course === "object");
+    return courses.length ? courses : null;
+  }
+
+  function readStorage(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function normalizeLoadedState(saved, coursePartials) {
+    const folders = normalizeFolders(saved?.folders);
+    const folderIds = new Set(folders.map((folder) => folder.id));
+    const courses = coursePartials.map((partial) => {
+      const course = makeCourse(partial);
+      if (!course.folderId || !folderIds.has(course.folderId)) course.folderId = null;
+      return course;
+    });
+    const tagFilter = normalizeTag(saved?.tagFilter);
+    return {
+      version: 2,
+      activeCourseId: saved?.activeCourseId || courses[0].id,
+      courses,
+      folders,
+      tagFilter,
+    };
   }
 
   function loadState() {
+    const rawV2 = readStorage(STORAGE_KEY);
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (saved && saved.version === 2 && Array.isArray(saved.courses) && saved.courses.length) {
-        return {
-          version: 2,
-          activeCourseId: saved.activeCourseId || saved.courses[0].id,
-          courses: saved.courses.map(makeCourse),
-        };
+      const saved = JSON.parse(rawV2 || "null");
+      const courses = savedCourseList(saved);
+      if (courses) {
+        loadedFromRealSave = true;
+        return normalizeLoadedState(saved, courses);
       }
     } catch (error) {
-      // Fall through to legacy or defaults.
+      if (rawV2) blockDefaultOverwrite = true;
     }
     try {
-      const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null");
+      const legacy = JSON.parse(readStorage(LEGACY_KEY) || "null");
       const migrated = migrateLegacy(legacy);
-      if (migrated) return migrated;
+      if (migrated) {
+        loadedFromRealSave = true;
+        return normalizeLoadedState(migrated, migrated.courses);
+      }
     } catch (error) {
-      // Defaults stay in place.
+      // Defaults stay in place only when no real save can be recovered.
+    }
+    if (rawV2) {
+      try {
+        const leftover = JSON.parse(rawV2);
+        if (savedCourseList(leftover)) blockDefaultOverwrite = true;
+      } catch (error) {
+        blockDefaultOverwrite = true;
+      }
     }
     return blankState();
   }
@@ -402,7 +493,18 @@
 
   function save() {
     try {
+      const existing = localStorage.getItem(STORAGE_KEY);
+      if (existing && !loadedFromRealSave) {
+        try {
+          if (savedCourseList(JSON.parse(existing))) return;
+        } catch (error) {
+          return;
+        }
+      }
+      if (blockDefaultOverwrite && existing) return;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      loadedFromRealSave = true;
+      blockDefaultOverwrite = false;
     } catch (error) {
       // The page still works for this visit if storage is blocked.
     }
@@ -413,14 +515,24 @@
       version: 2,
       activeCourseId: state.activeCourseId,
       courses: state.courses.map((course) => makeCourse(JSON.parse(JSON.stringify(course)))),
+      folders: normalizeFolders(JSON.parse(JSON.stringify(state.folders || []))),
+      tagFilter: normalizeTag(state.tagFilter),
     };
   }
 
   function applyState(snapshot) {
+    const folders = normalizeFolders(snapshot.folders);
+    const folderIds = new Set(folders.map((folder) => folder.id));
     state = {
       version: 2,
       activeCourseId: snapshot.activeCourseId,
-      courses: snapshot.courses.map((course) => makeCourse(JSON.parse(JSON.stringify(course)))),
+      courses: snapshot.courses.map((course) => {
+        const next = makeCourse(JSON.parse(JSON.stringify(course)));
+        if (!next.folderId || !folderIds.has(next.folderId)) next.folderId = null;
+        return next;
+      }),
+      folders,
+      tagFilter: normalizeTag(snapshot.tagFilter),
     };
     if (!state.courses.some((course) => course.id === state.activeCourseId)) {
       state.activeCourseId = state.courses[0].id;
@@ -1154,10 +1266,271 @@
     { passive: false }
   );
 
+  function folderById(folderId) {
+    return (state.folders || []).find((folder) => folder.id === folderId) || null;
+  }
+
+  function courseMatchesTag(course, tag) {
+    if (!tag) return true;
+    const key = tag.toLowerCase();
+    return (course.tags || []).some((entry) => entry.toLowerCase() === key);
+  }
+
+  function courseIsFiledAway(course) {
+    const folder = folderById(course.folderId);
+    return Boolean(folder && folder.collapsed);
+  }
+
+  function visibleCourses() {
+    const active = activeCourse();
+    const filter = normalizeTag(state.tagFilter);
+    return state.courses.filter((course) => {
+      if (course.id === active.id) return true;
+      if (!courseMatchesTag(course, filter)) return false;
+      if (courseIsFiledAway(course)) return false;
+      return true;
+    });
+  }
+
+  function allCourseTags() {
+    const tags = [];
+    const seen = new Set();
+    state.courses.forEach((course) => {
+      (course.tags || []).forEach((tag) => {
+        const key = tag.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        tags.push(tag);
+      });
+    });
+    return tags;
+  }
+
+  function setOrgNote(message) {
+    if (!orgNoteEl) return;
+    if (!message) {
+      orgNoteEl.hidden = true;
+      orgNoteEl.textContent = "";
+      return;
+    }
+    orgNoteEl.hidden = false;
+    orgNoteEl.textContent = message;
+  }
+
+  function addTagToActiveCourse() {
+    if (!tagInputEl) return;
+    const course = activeCourse();
+    const tag = normalizeTag(tagInputEl.value);
+    if (!tag) return;
+    course.tags = normalizeTags([...(course.tags || []), tag]);
+    tagInputEl.value = "";
+    paint();
+  }
+
+  function renderOrganizer() {
+    if (!folderListEl || !tagFiltersEl) return;
+    const course = activeCourse();
+    const filter = normalizeTag(state.tagFilter);
+    const tags = allCourseTags();
+    if (filter && !tags.some((tag) => tag.toLowerCase() === filter.toLowerCase())) {
+      state.tagFilter = "";
+    }
+
+    tagFiltersEl.replaceChildren();
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "grades-tag-filter";
+    allBtn.textContent = "All";
+    allBtn.setAttribute("aria-pressed", state.tagFilter ? "false" : "true");
+    allBtn.addEventListener("click", () => {
+      state.tagFilter = "";
+      paint();
+    });
+    tagFiltersEl.append(allBtn);
+    tags.forEach((tag) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "grades-tag-filter";
+      button.textContent = tag;
+      button.setAttribute(
+        "aria-pressed",
+        state.tagFilter && state.tagFilter.toLowerCase() === tag.toLowerCase() ? "true" : "false"
+      );
+      button.addEventListener("click", () => {
+        state.tagFilter = state.tagFilter && state.tagFilter.toLowerCase() === tag.toLowerCase() ? "" : tag;
+        paint();
+      });
+      tagFiltersEl.append(button);
+    });
+
+    const makeCourseRow = (item) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "grades-course-row";
+      row.setAttribute("aria-current", item.id === course.id ? "true" : "false");
+      row.append(document.createTextNode(item.name.trim() || "Untitled course"));
+      if (item.tags && item.tags.length) {
+        const tagWrap = document.createElement("span");
+        tagWrap.className = "grades-course-row-tags";
+        item.tags.forEach((tag) => {
+          const chip = document.createElement("span");
+          chip.className = "grades-tag-chip";
+          chip.textContent = tag;
+          tagWrap.append(chip);
+        });
+        row.append(tagWrap);
+      }
+      row.addEventListener("click", () => {
+        state.activeCourseId = item.id;
+        paint();
+      });
+      return row;
+    };
+
+    const listed = (item) => courseMatchesTag(item, normalizeTag(state.tagFilter));
+
+    folderListEl.replaceChildren();
+    (state.folders || []).forEach((folder) => {
+      const wrap = document.createElement("section");
+      wrap.className = folder.collapsed ? "grades-folder is-collapsed" : "grades-folder";
+      wrap.dataset.folderId = folder.id;
+
+      const head = document.createElement("div");
+      head.className = "grades-folder-head";
+      const name = textInput(folder.name, {
+        "aria-label": `Folder ${folder.name || "name"}`,
+        maxlength: "40",
+        placeholder: "Folder name",
+      });
+      name.addEventListener("input", () => {
+        folder.name = name.value;
+        save();
+      });
+      const members = state.courses.filter((item) => item.folderId === folder.id);
+      const meta = document.createElement("span");
+      meta.className = "grades-folder-meta";
+      meta.textContent = folder.collapsed
+        ? `${members.length} filed away`
+        : `${members.length} ${members.length === 1 ? "course" : "courses"}`;
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "details";
+      toggle.textContent = folder.collapsed ? "Show" : "File away";
+      toggle.addEventListener("click", () => {
+        folder.collapsed = !folder.collapsed;
+        paint();
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "grade-remove";
+      remove.textContent = "Remove";
+      remove.addEventListener("click", () => {
+        const label = folder.name.trim() || "Folder";
+        removeWithUndo(`Removed folder “${label}”`, () => {
+          state.courses.forEach((item) => {
+            if (item.folderId === folder.id) item.folderId = null;
+          });
+          state.folders = state.folders.filter((entry) => entry.id !== folder.id);
+        });
+      });
+      head.append(name, meta, toggle, remove);
+      wrap.append(head);
+
+      const list = document.createElement("div");
+      list.className = "grades-folder-courses";
+      members.filter(listed).forEach((item) => list.append(makeCourseRow(item)));
+      if (!members.length) {
+        const empty = document.createElement("p");
+        empty.className = "grades-note";
+        empty.textContent = "No courses in this folder yet.";
+        list.append(empty);
+      }
+      wrap.append(list);
+      folderListEl.append(wrap);
+    });
+
+    const unfiled = state.courses.filter((item) => !folderById(item.folderId));
+    const unfiledWrap = document.createElement("section");
+    unfiledWrap.className = "grades-folder";
+    const unfiledHead = document.createElement("div");
+    unfiledHead.className = "grades-folder-head";
+    const unfiledTitle = document.createElement("span");
+    unfiledTitle.className = "grades-folder-meta";
+    unfiledTitle.textContent = "Unfiled";
+    unfiledHead.append(unfiledTitle);
+    unfiledWrap.append(unfiledHead);
+    const unfiledList = document.createElement("div");
+    unfiledList.className = "grades-folder-courses";
+    unfiled.filter(listed).forEach((item) => unfiledList.append(makeCourseRow(item)));
+    if (!unfiled.length) {
+      const empty = document.createElement("p");
+      empty.className = "grades-note";
+      empty.textContent = "Every course is in a folder.";
+      unfiledList.append(empty);
+    } else if (!unfiled.filter(listed).length) {
+      const empty = document.createElement("p");
+      empty.className = "grades-note";
+      empty.textContent = "No unfiled courses match this tag.";
+      unfiledList.append(empty);
+    }
+    unfiledWrap.append(unfiledList);
+    folderListEl.append(unfiledWrap);
+
+    if (courseFolderEl) {
+      courseFolderEl.replaceChildren();
+      const none = document.createElement("option");
+      none.value = "";
+      none.textContent = "Unfiled";
+      none.selected = !folderById(course.folderId);
+      courseFolderEl.append(none);
+      (state.folders || []).forEach((folder) => {
+        const option = document.createElement("option");
+        option.value = folder.id;
+        option.textContent = folder.name.trim() || "Folder";
+        option.selected = course.folderId === folder.id;
+        courseFolderEl.append(option);
+      });
+    }
+
+    if (courseTagsEl) {
+      courseTagsEl.replaceChildren();
+      (course.tags || []).forEach((tag) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "grades-tag-remove";
+        button.textContent = `${tag} ×`;
+        button.setAttribute("aria-label", `Remove tag ${tag}`);
+        button.addEventListener("click", () => {
+          course.tags = (course.tags || []).filter((entry) => entry.toLowerCase() !== tag.toLowerCase());
+          if (state.tagFilter && state.tagFilter.toLowerCase() === tag.toLowerCase() && !allCourseTags().some((entry) => entry.toLowerCase() === tag.toLowerCase())) {
+            state.tagFilter = "";
+          }
+          paint();
+        });
+        courseTagsEl.append(button);
+      });
+      if (!(course.tags || []).length) {
+        const empty = document.createElement("span");
+        empty.className = "grades-folder-meta";
+        empty.textContent = "No tags yet";
+        courseTagsEl.append(empty);
+      }
+    }
+
+    const filed = folderById(course.folderId);
+    if (filed && filed.collapsed) {
+      setOrgNote(`“${course.name.trim() || "This course"}” is filed away in ${filed.name.trim() || "a folder"}. Show the folder to see it in the list.`);
+    } else if (state.tagFilter && !courseMatchesTag(course, state.tagFilter)) {
+      setOrgNote(`“${course.name.trim() || "This course"}” stays open, but it is hidden from the filtered list.`);
+    } else {
+      setOrgNote("");
+    }
+  }
+
   function renderCourses() {
     const course = activeCourse();
     courseSelect.replaceChildren();
-    state.courses.forEach((item) => {
+    visibleCourses().forEach((item) => {
       const option = document.createElement("option");
       option.value = item.id;
       option.textContent = item.name || "Untitled course";
@@ -1765,6 +2138,7 @@
 
   function paint() {
     renderCourses();
+    renderOrganizer();
     renderSetup();
     renderScorePanels();
     compute();
@@ -1780,6 +2154,7 @@
     const course = makeCourse({ name: "" });
     state.courses.push(course);
     state.activeCourseId = course.id;
+    state.tagFilter = "";
     paint();
     courseNameEl.focus();
     courseNameEl.select();
@@ -1850,6 +2225,12 @@
     course.name = courseNameEl.value;
     const option = courseSelect.selectedOptions[0];
     if (option) option.textContent = course.name.trim() || "Untitled course";
+    const row = folderListEl?.querySelector(`.grades-course-row[aria-current="true"]`);
+    if (row) {
+      const tags = row.querySelector(".grades-course-row-tags");
+      row.replaceChildren(document.createTextNode(course.name.trim() || "Untitled course"));
+      if (tags) row.append(tags);
+    }
     save();
   });
 
@@ -1922,6 +2303,43 @@
     });
     setExportNote("");
   });
+
+  if (folderAdd) {
+    folderAdd.addEventListener("click", () => {
+      if (!Array.isArray(state.folders)) state.folders = [];
+      const folder = { id: uid(), name: "New folder", collapsed: false };
+      state.folders.push(folder);
+      paint();
+      const input = folderListEl?.querySelector(`[data-folder-id="${CSS.escape(folder.id)}"] input`);
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    });
+  }
+
+  if (courseFolderEl) {
+    courseFolderEl.addEventListener("change", () => {
+      const course = activeCourse();
+      const next = courseFolderEl.value;
+      course.folderId = folderById(next) ? next : null;
+      paint();
+    });
+  }
+
+  if (tagAddEl) {
+    tagAddEl.addEventListener("click", () => {
+      addTagToActiveCourse();
+    });
+  }
+
+  if (tagInputEl) {
+    tagInputEl.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      addTagToActiveCourse();
+    });
+  }
 
   exportDownload.addEventListener("click", () => {
     const courses = selectedExportCourses();
