@@ -85,21 +85,107 @@
     return PRESETS.find((p) => p.type === type)?.label || "Custom";
   }
 
-  function defaultItemName(type, index) {
-    const labels = {
-      attendance: "Day",
-      homework: "HW",
-      quizzes: "Quiz",
-      exams: "Exam",
-      projects: "Project",
-      custom: "Item",
-    };
-    return `${labels[type] || "Item"} ${index + 1}`;
+  // Short stems from older builds; treated as auto-generated when cascading renames.
+  const LEGACY_AUTO_STEMS = [
+    "Day",
+    "HW",
+    "Homework",
+    "Quiz",
+    "Quizzes",
+    "Exam",
+    "Exams",
+    "Project",
+    "Projects",
+    "Item",
+    "Attendance",
+    "Custom",
+  ];
+
+  function categoryNameStem(category) {
+    const trimmed = String(category?.name ?? "").trim();
+    if (trimmed) return trimmed;
+    if (category?.type === "custom") return "Item";
+    return presetLabel(category?.type || "custom");
   }
 
-  function makeItems(type, count, existing) {
+  function defaultItemName(stemOrCategory, index) {
+    const stem =
+      typeof stemOrCategory === "string" ? stemOrCategory : categoryNameStem(stemOrCategory);
+    return `${stem || "Item"} ${index + 1}`;
+  }
+
+  function autoNameStems(category, previousName) {
+    const stems = new Set(LEGACY_AUTO_STEMS);
+    const add = (value) => {
+      const trimmed = String(value ?? "").trim();
+      if (trimmed) stems.add(trimmed);
+    };
+    add(previousName);
+    add(category?.name);
+    add(presetLabel(category?.type));
+    return stems;
+  }
+
+  function isAutoItemName(name, index, stems) {
+    const label = String(name ?? "");
+    for (const stem of stems) {
+      if (label === `${stem} ${index + 1}`) return true;
+    }
+    return false;
+  }
+
+  function syncAutoItemNames(category, previousName) {
+    const nextStem = categoryNameStem(category);
+    const stems = autoNameStems(category, previousName);
+    let changed = false;
+    category.items.forEach((item, index) => {
+      if (!isAutoItemName(item.name, index, stems)) return;
+      const next = defaultItemName(nextStem, index);
+      if (item.name !== next) {
+        item.name = next;
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  function refreshItemNameFields(category) {
+    const label = category.name.trim() || "Untitled";
+    category.items.forEach((item, index) => {
+      const row = categoriesEl.querySelector(`[data-item-id="${CSS.escape(item.id)}"]`);
+      if (!row) return;
+      const nameInput = row.querySelector('input[data-field="name"]');
+      if (nameInput && document.activeElement !== nameInput) {
+        nameInput.value = item.name;
+      }
+      row.querySelectorAll("input[data-field], button").forEach((el) => {
+        const field = el.getAttribute("data-field");
+        if (field === "name") {
+          el.setAttribute("aria-label", `${label} item ${index + 1} name`);
+        } else if (field === "earned") {
+          el.setAttribute("aria-label", `${label} item ${index + 1} points earned`);
+        } else if (field === "possible") {
+          el.setAttribute("aria-label", `${label} item ${index + 1} points possible`);
+        } else if (field === "score") {
+          el.setAttribute("aria-label", `${label} item ${index + 1} score`);
+        } else if (el.classList.contains("grade-exempt")) {
+          el.setAttribute(
+            "aria-label",
+            item.exempt
+              ? `Include ${item.name || "item"} in the grade again`
+              : `Exempt ${item.name || "item"} so it is not a 0 or 100`
+          );
+        } else if (el.classList.contains("grade-remove")) {
+          el.setAttribute("aria-label", `Remove ${item.name.trim() || "assignment"}`);
+        }
+      });
+    });
+  }
+
+  function makeItems(category, count, existing) {
     const n = Math.max(1, Math.min(40, Math.round(count) || 1));
     const prior = Array.isArray(existing) ? existing : [];
+    const stem = categoryNameStem(category);
     const items = [];
     for (let i = 0; i < n; i += 1) {
       const prev = prior[i];
@@ -107,7 +193,7 @@
         prev
           ? {
               id: prev.id || uid(),
-              name: String(prev.name || defaultItemName(type, i)),
+              name: String(prev.name || defaultItemName(stem, i)),
               score: prev.score == null ? "" : String(prev.score),
               earned: prev.earned == null ? "" : String(prev.earned),
               possible: prev.possible == null ? "" : String(prev.possible),
@@ -115,7 +201,7 @@
             }
           : {
               id: uid(),
-              name: defaultItemName(type, i),
+              name: defaultItemName(stem, i),
               score: "",
               earned: "",
               possible: "",
@@ -140,7 +226,7 @@
       weight: String(partial?.weight ?? "20"),
       dropLowest: String(partial?.dropLowest ?? "0"),
       count: String(count),
-      items: makeItems(type, count, partial?.items),
+      items: makeItems({ type, name }, count, partial?.items),
     };
   }
 
@@ -214,14 +300,14 @@
           count: 8,
           dropLowest: "2",
           items: [
-            { id: uid(), name: "HW 1", score: "95" },
-            { id: uid(), name: "HW 2", score: "88" },
-            { id: uid(), name: "HW 3", score: "72" },
-            { id: uid(), name: "HW 4", score: "91" },
-            { id: uid(), name: "HW 5", score: "86" },
-            { id: uid(), name: "HW 6", score: "" },
-            { id: uid(), name: "HW 7", score: "" },
-            { id: uid(), name: "HW 8", score: "" },
+            { id: uid(), name: "Homework 1", score: "95" },
+            { id: uid(), name: "Homework 2", score: "88" },
+            { id: uid(), name: "Homework 3", score: "72" },
+            { id: uid(), name: "Homework 4", score: "91" },
+            { id: uid(), name: "Homework 5", score: "86" },
+            { id: uid(), name: "Homework 6", score: "" },
+            { id: uid(), name: "Homework 7", score: "" },
+            { id: uid(), name: "Homework 8", score: "" },
           ],
         }),
         makeCategory({
@@ -230,10 +316,10 @@
           count: 4,
           dropLowest: "1",
           items: [
-            { id: uid(), name: "Quiz 1", score: "90" },
-            { id: uid(), name: "Quiz 2", score: "78" },
-            { id: uid(), name: "Quiz 3", score: "94" },
-            { id: uid(), name: "Quiz 4", score: "" },
+            { id: uid(), name: "Quizzes 1", score: "90" },
+            { id: uid(), name: "Quizzes 2", score: "78" },
+            { id: uid(), name: "Quizzes 3", score: "94" },
+            { id: uid(), name: "Quizzes 4", score: "" },
           ],
         }),
         makeCategory({
@@ -377,7 +463,7 @@
   function syncItemCount(category) {
     const count = Math.max(1, Math.min(40, Math.round(num(category.count) || category.items.length || 1)));
     category.count = String(count);
-    category.items = makeItems(category.type, count, category.items);
+    category.items = makeItems(category, count, category.items);
   }
 
   function categoryActiveWeights(category, droppedIds) {
@@ -887,6 +973,7 @@
     course.categories.forEach((category, index) => {
       const row = document.createElement("div");
       row.className = "grades-setup-row";
+      row.dataset.catId = category.id;
 
       const type = document.createElement("select");
       type.setAttribute("aria-label", `Category ${index + 1} type`);
@@ -898,10 +985,16 @@
         type.append(option);
       });
       type.addEventListener("change", () => {
+        const previousName = category.name;
         category.type = type.value;
-        if (!category.name || PRESETS.some((p) => p.label === category.name)) {
+        if (
+          !category.name ||
+          PRESETS.some((p) => p.label === category.name) ||
+          category.name === "Exams"
+        ) {
           category.name = presetLabel(category.type);
         }
+        syncAutoItemNames(category, previousName);
         syncItemCount(category);
         paint();
       });
@@ -912,10 +1005,13 @@
         placeholder: category.type === "custom" ? "Name this category" : "Category name",
       });
       name.addEventListener("input", () => {
+        const previousName = category.name;
         category.name = name.value;
+        const renamed = syncAutoItemNames(category, previousName);
         save();
         const title = categoriesEl.querySelector(`[data-cat-title="${category.id}"]`);
         if (title) title.textContent = category.name || "Untitled";
+        if (renamed) refreshItemNameFields(category);
         compute();
       });
 
@@ -1556,6 +1652,8 @@
   });
 
   catAdd.addEventListener("click", () => {
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
     const category = makeCategory({
       type: "custom",
       name: "",
@@ -1566,12 +1664,13 @@
     activeCourse().categories.push(category);
     paint();
     const nameInput = setupEl.querySelector(
-      `.grades-setup-row:last-child input[aria-label="Category ${activeCourse().categories.length} name"]`
+      `.grades-setup-row[data-cat-id="${CSS.escape(category.id)}"] input[aria-label$=" name"]`
     );
     if (nameInput) {
-      nameInput.focus();
+      nameInput.focus({ preventScroll: true });
       nameInput.select();
     }
+    window.scrollTo(scrollX, scrollY);
   });
 
   exportOpen.addEventListener("click", () => {
