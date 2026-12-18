@@ -50,6 +50,7 @@
   const undoEl = document.querySelector("#grades-undo");
   const undoMsg = document.querySelector("#grades-undo-msg");
   const undoAction = document.querySelector("#grades-undo-action");
+  const undoLast = document.querySelector("#grades-undo-last");
   const folderAdd = document.querySelector("#grades-folder-add");
   const tagFiltersEl = document.querySelector("#grades-tag-filters");
   const folderListEl = document.querySelector("#grades-folder-list");
@@ -59,7 +60,10 @@
   const tagAddEl = document.querySelector("#grades-tag-add");
   const orgNoteEl = document.querySelector("#grades-org-note");
   const UNDO_MS = 8000;
+  const UNDO_STORE_KEY = "pie-grades-undo-v1";
+  const UNDO_HISTORY_MAX = 8;
   let pendingUndo = null;
+  let undoHistory = [];
   let loadedFromRealSave = false;
   let blockDefaultOverwrite = false;
 
@@ -486,6 +490,7 @@
   }
 
   let state = loadState();
+  loadUndoHistory();
 
   function activeCourse() {
     return state.courses.find((c) => c.id === state.activeCourseId) || state.courses[0];
@@ -510,66 +515,256 @@
     }
   }
 
-  function cloneState() {
+  function cloneJson(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function cloneItem(item) {
     return {
-      version: 2,
-      activeCourseId: state.activeCourseId,
-      courses: state.courses.map((course) => makeCourse(JSON.parse(JSON.stringify(course)))),
-      folders: normalizeFolders(JSON.parse(JSON.stringify(state.folders || []))),
-      tagFilter: normalizeTag(state.tagFilter),
+      id: item?.id || uid(),
+      name: String(item?.name ?? ""),
+      score: item?.score == null ? "" : String(item.score),
+      earned: item?.earned == null ? "" : String(item.earned),
+      possible: item?.possible == null ? "" : String(item.possible),
+      exempt: Boolean(item?.exempt),
     };
   }
 
-  function applyState(snapshot) {
-    const folders = normalizeFolders(snapshot.folders);
-    const folderIds = new Set(folders.map((folder) => folder.id));
-    state = {
-      version: 2,
-      activeCourseId: snapshot.activeCourseId,
-      courses: snapshot.courses.map((course) => {
-        const next = makeCourse(JSON.parse(JSON.stringify(course)));
-        if (!next.folderId || !folderIds.has(next.folderId)) next.folderId = null;
-        return next;
-      }),
-      folders,
-      tagFilter: normalizeTag(snapshot.tagFilter),
-    };
-    if (!state.courses.some((course) => course.id === state.activeCourseId)) {
-      state.activeCourseId = state.courses[0].id;
-    }
-  }
-
-  function clearUndo() {
+  function hideUndoToast() {
     if (pendingUndo?.timer) clearTimeout(pendingUndo.timer);
     pendingUndo = null;
-    if (undoEl) {
-      undoEl.hidden = true;
+    if (undoEl) undoEl.hidden = true;
+  }
+
+  function lastUndoEntry() {
+    return undoHistory.length ? undoHistory[undoHistory.length - 1] : null;
+  }
+
+  function syncUndoControl() {
+    if (!undoLast) return;
+    const last = lastUndoEntry();
+    undoLast.disabled = !last;
+    undoLast.setAttribute(
+      "aria-label",
+      last ? `Undo ${last.message}` : "Nothing to undo"
+    );
+  }
+
+  function persistUndoHistory() {
+    try {
+      if (!undoHistory.length) {
+        localStorage.removeItem(UNDO_STORE_KEY);
+        return;
+      }
+      localStorage.setItem(
+        UNDO_STORE_KEY,
+        JSON.stringify({ version: 1, entries: undoHistory })
+      );
+    } catch (error) {
+      // Lasting undo still works for this visit if the extra store is full or blocked.
     }
   }
 
-  function offerUndo(message, snapshot) {
-    clearUndo();
+  function normalizeUndoEntry(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const message = String(raw.message || "Removed an item");
+    const id = raw.id ? String(raw.id) : uid();
+    if (raw.kind === "assignment" && raw.courseId && raw.categoryId && raw.item && typeof raw.item === "object") {
+      return {
+        id,
+        kind: "assignment",
+        message,
+        courseId: String(raw.courseId),
+        categoryId: String(raw.categoryId),
+        index: Math.max(0, Math.round(Number(raw.index) || 0)),
+        item: cloneItem(raw.item),
+      };
+    }
+    if (raw.kind === "assignments" && raw.courseId && raw.categoryId && Array.isArray(raw.items)) {
+      const items = raw.items
+        .filter((entry) => entry && typeof entry.item === "object")
+        .map((entry) => ({
+          index: Math.max(0, Math.round(Number(entry.index) || 0)),
+          item: cloneItem(entry.item),
+        }));
+      if (!items.length) return null;
+      return {
+        id,
+        kind: "assignments",
+        message,
+        courseId: String(raw.courseId),
+        categoryId: String(raw.categoryId),
+        items,
+      };
+    }
+    if (raw.kind === "category" && raw.courseId && raw.category && typeof raw.category === "object") {
+      return {
+        id,
+        kind: "category",
+        message,
+        courseId: String(raw.courseId),
+        index: Math.max(0, Math.round(Number(raw.index) || 0)),
+        category: cloneJson(raw.category),
+      };
+    }
+    if (raw.kind === "course" && raw.course && typeof raw.course === "object" && raw.course.id) {
+      return {
+        id,
+        kind: "course",
+        message,
+        index: Math.max(0, Math.round(Number(raw.index) || 0)),
+        activeCourseId: raw.activeCourseId ? String(raw.activeCourseId) : String(raw.course.id),
+        course: cloneJson(raw.course),
+      };
+    }
+    if (raw.kind === "folder" && raw.folder && typeof raw.folder === "object") {
+      const courseIds = Array.isArray(raw.courseIds)
+        ? raw.courseIds.map((entry) => String(entry)).filter(Boolean)
+        : [];
+      return {
+        id,
+        kind: "folder",
+        message,
+        folder: {
+          id: raw.folder.id ? String(raw.folder.id) : uid(),
+          name: String(raw.folder.name ?? "").trim() || "Folder",
+          collapsed: Boolean(raw.folder.collapsed),
+        },
+        courseIds,
+      };
+    }
+    return null;
+  }
+
+  function loadUndoHistory() {
+    try {
+      const raw = JSON.parse(readStorage(UNDO_STORE_KEY) || "null");
+      if (!raw || raw.version !== 1 || !Array.isArray(raw.entries)) {
+        undoHistory = [];
+        return;
+      }
+      undoHistory = raw.entries.map(normalizeUndoEntry).filter(Boolean).slice(-UNDO_HISTORY_MAX);
+    } catch (error) {
+      undoHistory = [];
+    }
+  }
+
+  function rememberUndo(entry) {
+    const next = normalizeUndoEntry(entry);
+    if (!next) return;
+    undoHistory.push(next);
+    if (undoHistory.length > UNDO_HISTORY_MAX) {
+      undoHistory = undoHistory.slice(-UNDO_HISTORY_MAX);
+    }
+    persistUndoHistory();
+    syncUndoControl();
+  }
+
+  function findCourseById(courseId) {
+    return state.courses.find((course) => course.id === courseId) || null;
+  }
+
+  function restoreAssignment(course, category, item, index) {
+    if (category.items.some((entry) => entry.id === item.id)) return true;
+    if (category.items.length >= 40) return false;
+    const at = Math.max(0, Math.min(index, category.items.length));
+    category.items.splice(at, 0, cloneItem(item));
+    category.count = String(category.items.length);
+    return true;
+  }
+
+  function applyUndoEntry(entry) {
+    if (!entry) return false;
+    if (entry.kind === "assignment") {
+      const course = findCourseById(entry.courseId);
+      const category = course?.categories.find((item) => item.id === entry.categoryId);
+      if (!course || !category) return false;
+      return restoreAssignment(course, category, entry.item, entry.index);
+    }
+    if (entry.kind === "assignments") {
+      const course = findCourseById(entry.courseId);
+      const category = course?.categories.find((item) => item.id === entry.categoryId);
+      if (!course || !category) return false;
+      const pending = entry.items
+        .slice()
+        .sort((a, b) => a.index - b.index)
+        .filter((row) => !category.items.some((item) => item.id === row.item.id));
+      if (category.items.length + pending.length > 40) return false;
+      pending.forEach((row) => {
+        restoreAssignment(course, category, row.item, row.index);
+      });
+      return true;
+    }
+    if (entry.kind === "category") {
+      const course = findCourseById(entry.courseId);
+      if (!course) return false;
+      if (course.categories.some((item) => item.id === entry.category.id)) return true;
+      const category = makeCategory(cloneJson(entry.category));
+      const at = Math.max(0, Math.min(entry.index, course.categories.length));
+      course.categories.splice(at, 0, category);
+      state.activeCourseId = course.id;
+      return true;
+    }
+    if (entry.kind === "course") {
+      if (state.courses.some((course) => course.id === entry.course.id)) return true;
+      const folders = normalizeFolders(state.folders);
+      const folderIds = new Set(folders.map((folder) => folder.id));
+      const course = makeCourse(cloneJson(entry.course));
+      if (!course.folderId || !folderIds.has(course.folderId)) course.folderId = null;
+      const at = Math.max(0, Math.min(entry.index, state.courses.length));
+      state.courses.splice(at, 0, course);
+      state.activeCourseId = course.id;
+      return true;
+    }
+    if (entry.kind === "folder") {
+      if (!Array.isArray(state.folders)) state.folders = [];
+      if (!state.folders.some((folder) => folder.id === entry.folder.id)) {
+        state.folders.push({
+          id: entry.folder.id,
+          name: entry.folder.name,
+          collapsed: Boolean(entry.folder.collapsed),
+        });
+      }
+      entry.courseIds.forEach((courseId) => {
+        const course = findCourseById(courseId);
+        if (course && !course.folderId) course.folderId = entry.folder.id;
+      });
+      return true;
+    }
+    return false;
+  }
+
+  function offerUndo(message) {
+    hideUndoToast();
     pendingUndo = {
-      snapshot,
-      timer: setTimeout(() => clearUndo(), UNDO_MS),
+      timer: setTimeout(() => hideUndoToast(), UNDO_MS),
     };
     if (undoMsg) undoMsg.textContent = message;
     if (undoEl) undoEl.hidden = false;
   }
 
   function performUndo() {
-    if (!pendingUndo) return;
-    const snapshot = pendingUndo.snapshot;
-    clearUndo();
-    applyState(snapshot);
+    const entry = lastUndoEntry();
+    if (!entry) return;
+    let restored = false;
+    try {
+      restored = applyUndoEntry(entry);
+    } catch (error) {
+      restored = false;
+    }
+    if (!restored) return;
+    undoHistory.pop();
+    persistUndoHistory();
+    hideUndoToast();
     paint();
   }
 
-  function removeWithUndo(message, mutate) {
-    const snapshot = cloneState();
+  function removeWithUndo(message, capture, mutate) {
+    const entry = typeof capture === "function" ? capture() : null;
     mutate();
+    if (entry) rememberUndo({ ...entry, message });
     paint();
-    offerUndo(message, snapshot);
+    offerUndo(message);
   }
 
   function syncItemCount(category) {
@@ -1426,12 +1621,20 @@
       remove.textContent = "Remove";
       remove.addEventListener("click", () => {
         const label = folder.name.trim() || "Folder";
-        removeWithUndo(`Removed folder “${label}”`, () => {
-          state.courses.forEach((item) => {
-            if (item.folderId === folder.id) item.folderId = null;
-          });
-          state.folders = state.folders.filter((entry) => entry.id !== folder.id);
-        });
+        removeWithUndo(
+          `Removed folder “${label}”`,
+          () => ({
+            kind: "folder",
+            folder: cloneJson(folder),
+            courseIds: state.courses.filter((item) => item.folderId === folder.id).map((item) => item.id),
+          }),
+          () => {
+            state.courses.forEach((item) => {
+              if (item.folderId === folder.id) item.folderId = null;
+            });
+            state.folders = state.folders.filter((entry) => entry.id !== folder.id);
+          }
+        );
       });
       head.append(name, meta, toggle, remove);
       wrap.append(head);
@@ -1633,6 +1836,15 @@
           const lost = previous - next;
           removeWithUndo(
             lost === 1 ? "Removed an assignment" : `Removed ${lost} assignments`,
+            () => ({
+              kind: "assignments",
+              courseId: course.id,
+              categoryId: category.id,
+              items: category.items.slice(next).map((item, offset) => ({
+                index: next + offset,
+                item: cloneItem(item),
+              })),
+            }),
             () => {
               category.count = String(next);
               syncItemCount(category);
@@ -1666,9 +1878,18 @@
       remove.addEventListener("click", () => {
         if (course.categories.length <= 1) return;
         const label = category.name.trim() || "Untitled category";
-        removeWithUndo(`Removed “${label}”`, () => {
-          course.categories = course.categories.filter((item) => item.id !== category.id);
-        });
+        removeWithUndo(
+          `Removed “${label}”`,
+          () => ({
+            kind: "category",
+            courseId: course.id,
+            index: course.categories.findIndex((item) => item.id === category.id),
+            category: cloneJson(category),
+          }),
+          () => {
+            course.categories = course.categories.filter((item) => item.id !== category.id);
+          }
+        );
       });
 
       row.append(
@@ -1866,10 +2087,20 @@
         itemRemove.addEventListener("click", () => {
           if (category.items.length <= 1) return;
           const label = item.name.trim() || "Untitled assignment";
-          removeWithUndo(`Removed “${label}”`, () => {
-            category.items = category.items.filter((entry) => entry.id !== item.id);
-            category.count = String(category.items.length);
-          });
+          removeWithUndo(
+            `Removed “${label}”`,
+            () => ({
+              kind: "assignment",
+              courseId: course.id,
+              categoryId: category.id,
+              index: category.items.findIndex((entry) => entry.id === item.id),
+              item: cloneItem(item),
+            }),
+            () => {
+              category.items = category.items.filter((entry) => entry.id !== item.id);
+              category.count = String(category.items.length);
+            }
+          );
         });
 
         const tag = document.createElement("span");
@@ -2142,6 +2373,7 @@
     renderSetup();
     renderScorePanels();
     compute();
+    syncUndoControl();
     save();
   }
 
@@ -2187,12 +2419,21 @@
     const courseId = course.id;
     const label = course.name.trim() || "Untitled course";
     closeRemoveCourseDialog();
-    removeWithUndo(`Removed “${label}”`, () => {
-      state.courses = state.courses.filter((entry) => entry.id !== courseId);
-      if (!state.courses.some((entry) => entry.id === state.activeCourseId)) {
-        state.activeCourseId = state.courses[0].id;
+    removeWithUndo(
+      `Removed “${label}”`,
+      () => ({
+        kind: "course",
+        index: state.courses.findIndex((entry) => entry.id === courseId),
+        activeCourseId: state.activeCourseId,
+        course: cloneJson(course),
+      }),
+      () => {
+        state.courses = state.courses.filter((entry) => entry.id !== courseId);
+        if (!state.courses.some((entry) => entry.id === state.activeCourseId)) {
+          state.activeCourseId = state.courses[0].id;
+        }
       }
-    });
+    );
   }
 
   courseRemove.addEventListener("click", () => {
@@ -2219,6 +2460,12 @@
   undoAction.addEventListener("click", () => {
     performUndo();
   });
+
+  if (undoLast) {
+    undoLast.addEventListener("click", () => {
+      performUndo();
+    });
+  }
 
   courseNameEl.addEventListener("input", () => {
     const course = activeCourse();
