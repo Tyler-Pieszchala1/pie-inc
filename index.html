@@ -332,6 +332,23 @@
       </div>
     </dialog>
 
+    <dialog id="grades-remove-course" aria-labelledby="grades-remove-course-title">
+      <div class="grades-export-top">
+        <h2 id="grades-remove-course-title">Remove this course?</h2>
+        <button class="close" id="grades-remove-course-close" type="button">Close</button>
+      </div>
+      <p class="grades-hint">This removes <strong id="grades-remove-course-name">this course</strong> and all of its categories and scores. You can still undo after you confirm.</p>
+      <div class="grades-export-actions">
+        <button class="grades-remove-confirm" id="grades-remove-course-confirm" type="button">Remove course</button>
+        <button class="details" id="grades-remove-course-cancel" type="button">Cancel</button>
+      </div>
+    </dialog>
+
+    <div id="grades-undo" class="grades-undo" hidden role="status" aria-live="polite">
+      <p id="grades-undo-msg" class="grades-undo-msg"></p>
+      <button class="details" id="grades-undo-action" type="button">Undo</button>
+    </div>
+
     <div class="grades-layout">
       <div class="grades-main">
         <section class="grades-setup" aria-labelledby="setup-heading">

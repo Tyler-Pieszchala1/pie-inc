@@ -42,6 +42,16 @@
   const exportList = document.querySelector("#grades-export-list");
   const exportNote = document.querySelector("#grades-export-note");
   const exportDownload = document.querySelector("#grades-export-download");
+  const removeCourseDialog = document.querySelector("#grades-remove-course");
+  const removeCourseName = document.querySelector("#grades-remove-course-name");
+  const removeCourseConfirm = document.querySelector("#grades-remove-course-confirm");
+  const removeCourseCancel = document.querySelector("#grades-remove-course-cancel");
+  const removeCourseClose = document.querySelector("#grades-remove-course-close");
+  const undoEl = document.querySelector("#grades-undo");
+  const undoMsg = document.querySelector("#grades-undo-msg");
+  const undoAction = document.querySelector("#grades-undo-action");
+  const UNDO_MS = 8000;
+  let pendingUndo = null;
 
   function uid() {
     return `g-${Math.random().toString(36).slice(2, 9)}`;
@@ -310,6 +320,58 @@
     } catch (error) {
       // The page still works for this visit if storage is blocked.
     }
+  }
+
+  function cloneState() {
+    return {
+      version: 2,
+      activeCourseId: state.activeCourseId,
+      courses: state.courses.map((course) => makeCourse(JSON.parse(JSON.stringify(course)))),
+    };
+  }
+
+  function applyState(snapshot) {
+    state = {
+      version: 2,
+      activeCourseId: snapshot.activeCourseId,
+      courses: snapshot.courses.map((course) => makeCourse(JSON.parse(JSON.stringify(course)))),
+    };
+    if (!state.courses.some((course) => course.id === state.activeCourseId)) {
+      state.activeCourseId = state.courses[0].id;
+    }
+  }
+
+  function clearUndo() {
+    if (pendingUndo?.timer) clearTimeout(pendingUndo.timer);
+    pendingUndo = null;
+    if (undoEl) {
+      undoEl.hidden = true;
+    }
+  }
+
+  function offerUndo(message, snapshot) {
+    clearUndo();
+    pendingUndo = {
+      snapshot,
+      timer: setTimeout(() => clearUndo(), UNDO_MS),
+    };
+    if (undoMsg) undoMsg.textContent = message;
+    if (undoEl) undoEl.hidden = false;
+  }
+
+  function performUndo() {
+    if (!pendingUndo) return;
+    const snapshot = pendingUndo.snapshot;
+    clearUndo();
+    applyState(snapshot);
+    paint();
+  }
+
+  function removeWithUndo(message, mutate) {
+    const snapshot = cloneState();
+    mutate();
+    paint();
+    offerUndo(message, snapshot);
   }
 
   function syncItemCount(category) {
@@ -876,7 +938,21 @@
         "aria-label": `Category ${index + 1} item count`,
       });
       count.addEventListener("change", () => {
-        category.count = count.value;
+        const next = Math.max(1, Math.min(40, Math.round(num(count.value) || category.items.length || 1)));
+        const previous = category.items.length;
+        count.value = String(next);
+        if (next < previous) {
+          const lost = previous - next;
+          removeWithUndo(
+            lost === 1 ? "Removed an assignment" : `Removed ${lost} assignments`,
+            () => {
+              category.count = String(next);
+              syncItemCount(category);
+            }
+          );
+          return;
+        }
+        category.count = String(next);
         syncItemCount(category);
         paint();
       });
@@ -901,8 +977,10 @@
       remove.disabled = course.categories.length <= 1;
       remove.addEventListener("click", () => {
         if (course.categories.length <= 1) return;
-        course.categories = course.categories.filter((item) => item.id !== category.id);
-        paint();
+        const label = category.name.trim() || "Untitled category";
+        removeWithUndo(`Removed “${label}”`, () => {
+          course.categories = course.categories.filter((item) => item.id !== category.id);
+        });
       });
 
       row.append(
@@ -1000,8 +1078,8 @@
       const pointsMode = course.scoreMode === "points";
       cols.classList.toggle("is-points", pointsMode);
       cols.innerHTML = pointsMode
-        ? "<span>Item</span><span>Earned / Possible</span><span></span><span></span>"
-        : "<span>Item</span><span>Score %</span><span></span><span></span>";
+        ? "<span>Item</span><span>Earned / Possible</span><span></span><span></span><span></span>"
+        : "<span>Item</span><span>Score %</span><span></span><span></span><span></span>";
 
       const list = document.createElement("div");
       list.className = "grades-items";
@@ -1088,6 +1166,24 @@
           renderScorePanels();
         });
 
+        const itemRemove = document.createElement("button");
+        itemRemove.type = "button";
+        itemRemove.className = "grade-remove";
+        itemRemove.textContent = "Remove";
+        itemRemove.disabled = category.items.length <= 1;
+        itemRemove.setAttribute(
+          "aria-label",
+          `Remove ${item.name.trim() || "assignment"}`
+        );
+        itemRemove.addEventListener("click", () => {
+          if (category.items.length <= 1) return;
+          const label = item.name.trim() || "Untitled assignment";
+          removeWithUndo(`Removed “${label}”`, () => {
+            category.items = category.items.filter((entry) => entry.id !== item.id);
+            category.count = String(category.items.length);
+          });
+        });
+
         const tag = document.createElement("span");
         tag.className = "grade-item-tag";
         if (item.exempt) tag.textContent = "Exempt";
@@ -1095,7 +1191,7 @@
         else if (itemPercent(item, course.scoreMode) == null) tag.textContent = "Open";
         else tag.textContent = "In";
 
-        row.append(name, scoreFields, exemptBtn, tag);
+        row.append(name, scoreFields, exemptBtn, itemRemove, tag);
         list.append(row);
       });
 
@@ -1374,11 +1470,64 @@
     courseNameEl.select();
   });
 
-  courseRemove.addEventListener("click", () => {
+  function openRemoveCourseDialog() {
     if (state.courses.length <= 1) return;
-    state.courses = state.courses.filter((course) => course.id !== state.activeCourseId);
-    state.activeCourseId = state.courses[0].id;
-    paint();
+    const course = activeCourse();
+    if (removeCourseName) {
+      removeCourseName.textContent = course.name.trim() || "Untitled course";
+    }
+    if (typeof removeCourseDialog.showModal === "function") {
+      removeCourseDialog.showModal();
+    } else {
+      removeCourseDialog.setAttribute("open", "");
+    }
+  }
+
+  function closeRemoveCourseDialog() {
+    if (typeof removeCourseDialog.close === "function") {
+      removeCourseDialog.close();
+    } else {
+      removeCourseDialog.removeAttribute("open");
+    }
+  }
+
+  function confirmRemoveCourse() {
+    if (state.courses.length <= 1) return;
+    const course = activeCourse();
+    const courseId = course.id;
+    const label = course.name.trim() || "Untitled course";
+    closeRemoveCourseDialog();
+    removeWithUndo(`Removed “${label}”`, () => {
+      state.courses = state.courses.filter((entry) => entry.id !== courseId);
+      if (!state.courses.some((entry) => entry.id === state.activeCourseId)) {
+        state.activeCourseId = state.courses[0].id;
+      }
+    });
+  }
+
+  courseRemove.addEventListener("click", () => {
+    openRemoveCourseDialog();
+  });
+
+  removeCourseConfirm.addEventListener("click", () => {
+    confirmRemoveCourse();
+  });
+
+  removeCourseCancel.addEventListener("click", () => {
+    closeRemoveCourseDialog();
+  });
+
+  removeCourseClose.addEventListener("click", () => {
+    closeRemoveCourseDialog();
+  });
+
+  removeCourseDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeRemoveCourseDialog();
+  });
+
+  undoAction.addEventListener("click", () => {
+    performUndo();
   });
 
   courseNameEl.addEventListener("input", () => {
