@@ -5,11 +5,29 @@
   const PRESETS = [
     { type: "attendance", label: "Attendance" },
     { type: "homework", label: "Homework" },
-    { type: "quizzes", label: "Quizzes" },
+    { type: "quizzes", label: "Quiz" },
     { type: "exams", label: "Exam" },
-    { type: "projects", label: "Projects" },
+    { type: "projects", label: "Project" },
     { type: "custom", label: "Custom" },
   ];
+
+  const TYPE_ALIASES = {
+    attendance: "attendance",
+    homework: "homework",
+    quiz: "quizzes",
+    quizzes: "quizzes",
+    exam: "exams",
+    exams: "exams",
+    project: "projects",
+    projects: "projects",
+    custom: "custom",
+  };
+
+  const PLURAL_DEFAULT_NAMES = {
+    Quizzes: "Quiz",
+    Projects: "Project",
+    Exams: "Exam",
+  };
 
   const courseSelect = document.querySelector("#grades-course-select");
   const courseAdd = document.querySelector("#grades-course-add");
@@ -52,13 +70,8 @@
   const undoAction = document.querySelector("#grades-undo-action");
   const undoLast = document.querySelector("#grades-undo-last");
   const folderAdd = document.querySelector("#grades-folder-add");
-  const tagFiltersEl = document.querySelector("#grades-tag-filters");
   const folderListEl = document.querySelector("#grades-folder-list");
   const courseFolderEl = document.querySelector("#grades-course-folder");
-  const courseTagsEl = document.querySelector("#grades-course-tags");
-  const tagInputEl = document.querySelector("#grades-tag-input");
-  const tagAddEl = document.querySelector("#grades-tag-add");
-  const orgNoteEl = document.querySelector("#grades-org-note");
   const UNDO_MS = 8000;
   const UNDO_STORE_KEY = "pie-grades-undo-v1";
   const UNDO_HISTORY_MAX = 8;
@@ -95,8 +108,25 @@
     return `${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(2)}%`;
   }
 
+  function canonicalType(type) {
+    const key = String(type || "homework");
+    return TYPE_ALIASES[key] || (PRESETS.some((preset) => preset.type === key) ? key : "custom");
+  }
+
   function presetLabel(type) {
-    return PRESETS.find((p) => p.type === type)?.label || "Custom";
+    return PRESETS.find((p) => p.type === canonicalType(type))?.label || "Custom";
+  }
+
+  function migratePluralDefaultName(name) {
+    const trimmed = String(name ?? "").trim();
+    return PLURAL_DEFAULT_NAMES[trimmed] || name;
+  }
+
+  function migratePluralItemName(name) {
+    const label = String(name ?? "");
+    const match = label.match(/^(Quizzes|Projects|Exams) (\d+)$/);
+    if (!match) return label;
+    return `${PLURAL_DEFAULT_NAMES[match[1]]} ${match[2]}`;
   }
 
   // Short stems from older builds; treated as auto-generated when cascading renames.
@@ -122,9 +152,22 @@
     return presetLabel(category?.type || "custom");
   }
 
-  function defaultItemName(stemOrCategory, index) {
+  function examNameParts(sectionName) {
+    const trimmed = String(sectionName ?? "").trim() || "Exam";
+    const match = trimmed.match(/^(.*\S)\s+(\d+)$/);
+    if (match) return { stem: match[1], start: Number(match[2]) };
+    return { stem: trimmed, start: 1 };
+  }
+
+  function defaultItemName(stemOrCategory, index, type) {
+    const category = typeof stemOrCategory === "string" ? null : stemOrCategory;
     const stem =
       typeof stemOrCategory === "string" ? stemOrCategory : categoryNameStem(stemOrCategory);
+    const itemType = type || category?.type;
+    if (itemType === "exams") {
+      const parts = examNameParts(stem);
+      return `${parts.stem} ${parts.start + index}`;
+    }
     return `${stem || "Item"} ${index + 1}`;
   }
 
@@ -140,10 +183,16 @@
     return stems;
   }
 
-  function isAutoItemName(name, index, stems) {
+  function isAutoItemName(name, index, stems, type) {
     const label = String(name ?? "");
     for (const stem of stems) {
-      if (label === `${stem} ${index + 1}`) return true;
+      if (type === "exams") {
+        const parts = examNameParts(stem);
+        if (label === `${parts.stem} ${parts.start + index}`) return true;
+        if (label === `${stem} ${index + 1}`) return true;
+      } else if (label === `${stem} ${index + 1}`) {
+        return true;
+      }
     }
     return false;
   }
@@ -153,8 +202,8 @@
     const stems = autoNameStems(category, previousName);
     let changed = false;
     category.items.forEach((item, index) => {
-      if (!isAutoItemName(item.name, index, stems)) return;
-      const next = defaultItemName(nextStem, index);
+      if (!isAutoItemName(item.name, index, stems, category?.type)) return;
+      const next = defaultItemName(nextStem, index, category?.type);
       if (item.name !== next) {
         item.name = next;
         changed = true;
@@ -199,7 +248,6 @@
   function makeItems(category, count, existing) {
     const n = Math.max(1, Math.min(40, Math.round(count) || 1));
     const prior = Array.isArray(existing) ? existing : [];
-    const stem = categoryNameStem(category);
     const items = [];
     for (let i = 0; i < n; i += 1) {
       const prev = prior[i];
@@ -207,7 +255,7 @@
         prev
           ? {
               id: prev.id || uid(),
-              name: String(prev.name || defaultItemName(stem, i)),
+              name: String(prev.name || defaultItemName(category, i)),
               score: prev.score == null ? "" : String(prev.score),
               earned: prev.earned == null ? "" : String(prev.earned),
               possible: prev.possible == null ? "" : String(prev.possible),
@@ -215,7 +263,7 @@
             }
           : {
               id: uid(),
-              name: defaultItemName(stem, i),
+              name: defaultItemName(category, i),
               score: "",
               earned: "",
               possible: "",
@@ -227,12 +275,20 @@
   }
 
   function makeCategory(partial) {
-    const type = partial?.type || "homework";
+    const type = canonicalType(partial?.type || "homework");
     const count = num(partial?.count) ?? (partial?.items?.length || 5);
     let name = partial?.name != null ? String(partial.name) : presetLabel(type);
-    if (type === "exams" && (name === "Exams" || name.trim() === "")) {
-      name = "Exam";
+    name = migratePluralDefaultName(name);
+    if ((type === "exams" || type === "quizzes" || type === "projects") && String(name).trim() === "") {
+      name = presetLabel(type);
     }
+    const items = Array.isArray(partial?.items)
+      ? partial.items.map((item) =>
+          item && typeof item === "object"
+            ? { ...item, name: migratePluralItemName(item.name) }
+            : item
+        )
+      : partial?.items;
     return {
       id: partial?.id || uid(),
       type,
@@ -240,7 +296,7 @@
       weight: String(partial?.weight ?? "20"),
       dropLowest: String(partial?.dropLowest ?? "0"),
       count: String(count),
-      items: makeItems({ type, name }, count, partial?.items),
+      items: makeItems({ type, name }, count, items),
     };
   }
 
@@ -369,10 +425,10 @@
           count: 4,
           dropLowest: "1",
           items: [
-            { id: uid(), name: "Quizzes 1", score: "90" },
-            { id: uid(), name: "Quizzes 2", score: "78" },
-            { id: uid(), name: "Quizzes 3", score: "94" },
-            { id: uid(), name: "Quizzes 4", score: "" },
+            { id: uid(), name: "Quiz 1", score: "90" },
+            { id: uid(), name: "Quiz 2", score: "78" },
+            { id: uid(), name: "Quiz 3", score: "94" },
+            { id: uid(), name: "Quiz 4", score: "" },
           ],
         }),
         makeCategory({
@@ -1465,129 +1521,84 @@
     return (state.folders || []).find((folder) => folder.id === folderId) || null;
   }
 
-  function courseMatchesTag(course, tag) {
-    if (!tag) return true;
-    const key = tag.toLowerCase();
-    return (course.tags || []).some((entry) => entry.toLowerCase() === key);
-  }
-
-  function courseIsFiledAway(course) {
+  function courseIsHidden(course) {
     const folder = folderById(course.folderId);
     return Boolean(folder && folder.collapsed);
   }
 
   function visibleCourses() {
     const active = activeCourse();
-    const filter = normalizeTag(state.tagFilter);
     return state.courses.filter((course) => {
       if (course.id === active.id) return true;
-      if (!courseMatchesTag(course, filter)) return false;
-      if (courseIsFiledAway(course)) return false;
+      if (courseIsHidden(course)) return false;
       return true;
     });
   }
 
-  function allCourseTags() {
-    const tags = [];
-    const seen = new Set();
-    state.courses.forEach((course) => {
-      (course.tags || []).forEach((tag) => {
-        const key = tag.toLowerCase();
-        if (seen.has(key)) return;
-        seen.add(key);
-        tags.push(tag);
-      });
-    });
-    return tags;
-  }
-
-  function setOrgNote(message) {
-    if (!orgNoteEl) return;
-    if (!message) {
-      orgNoteEl.hidden = true;
-      orgNoteEl.textContent = "";
-      return;
-    }
-    orgNoteEl.hidden = false;
-    orgNoteEl.textContent = message;
-  }
-
-  function addTagToActiveCourse() {
-    if (!tagInputEl) return;
+  function renderFolderMenu() {
+    if (!courseFolderEl) return;
     const course = activeCourse();
-    const tag = normalizeTag(tagInputEl.value);
-    if (!tag) return;
-    course.tags = normalizeTags([...(course.tags || []), tag]);
-    tagInputEl.value = "";
-    paint();
+    courseFolderEl.replaceChildren();
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "Unfiled";
+    none.selected = !folderById(course.folderId);
+    courseFolderEl.append(none);
+    (state.folders || []).forEach((folder) => {
+      const option = document.createElement("option");
+      option.value = folder.id;
+      option.textContent = folder.name.trim() || "Folder";
+      option.selected = course.folderId === folder.id;
+      courseFolderEl.append(option);
+    });
+    const add = document.createElement("option");
+    add.value = "__new__";
+    add.textContent = "New folder…";
+    courseFolderEl.append(add);
   }
 
-  function renderOrganizer() {
-    if (!folderListEl || !tagFiltersEl) return;
+  function renderFolderBoard() {
+    if (!folderListEl) return;
     const course = activeCourse();
-    const filter = normalizeTag(state.tagFilter);
-    const tags = allCourseTags();
-    if (filter && !tags.some((tag) => tag.toLowerCase() === filter.toLowerCase())) {
-      state.tagFilter = "";
-    }
-
-    tagFiltersEl.replaceChildren();
-    const allBtn = document.createElement("button");
-    allBtn.type = "button";
-    allBtn.className = "grades-tag-filter";
-    allBtn.textContent = "All";
-    allBtn.setAttribute("aria-pressed", state.tagFilter ? "false" : "true");
-    allBtn.addEventListener("click", () => {
-      state.tagFilter = "";
-      paint();
-    });
-    tagFiltersEl.append(allBtn);
-    tags.forEach((tag) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "grades-tag-filter";
-      button.textContent = tag;
-      button.setAttribute(
-        "aria-pressed",
-        state.tagFilter && state.tagFilter.toLowerCase() === tag.toLowerCase() ? "true" : "false"
-      );
-      button.addEventListener("click", () => {
-        state.tagFilter = state.tagFilter && state.tagFilter.toLowerCase() === tag.toLowerCase() ? "" : tag;
-        paint();
-      });
-      tagFiltersEl.append(button);
-    });
-
     const makeCourseRow = (item) => {
-      const row = document.createElement("button");
-      row.type = "button";
+      const row = document.createElement("div");
       row.className = "grades-course-row";
       row.setAttribute("aria-current", item.id === course.id ? "true" : "false");
-      row.append(document.createTextNode(item.name.trim() || "Untitled course"));
-      if (item.tags && item.tags.length) {
-        const tagWrap = document.createElement("span");
-        tagWrap.className = "grades-course-row-tags";
-        item.tags.forEach((tag) => {
-          const chip = document.createElement("span");
-          chip.className = "grades-tag-chip";
-          chip.textContent = tag;
-          tagWrap.append(chip);
-        });
-        row.append(tagWrap);
-      }
-      row.addEventListener("click", () => {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "grades-course-open";
+      open.textContent = item.name.trim() || "Untitled course";
+      open.addEventListener("click", () => {
         state.activeCourseId = item.id;
         paint();
       });
+      const folderMenu = document.createElement("select");
+      folderMenu.className = "grades-course-folder-menu";
+      folderMenu.setAttribute("aria-label", `Folder for ${item.name.trim() || "Untitled course"}`);
+      const none = document.createElement("option");
+      none.value = "";
+      none.textContent = "Unfiled";
+      none.selected = !folderById(item.folderId);
+      folderMenu.append(none);
+      (state.folders || []).forEach((folder) => {
+        const option = document.createElement("option");
+        option.value = folder.id;
+        option.textContent = folder.name.trim() || "Folder";
+        option.selected = item.folderId === folder.id;
+        folderMenu.append(option);
+      });
+      folderMenu.addEventListener("change", () => {
+        item.folderId = folderById(folderMenu.value) ? folderMenu.value : null;
+        paint();
+      });
+      row.append(open, folderMenu);
       return row;
     };
-
-    const listed = (item) => courseMatchesTag(item, normalizeTag(state.tagFilter));
 
     folderListEl.replaceChildren();
     (state.folders || []).forEach((folder) => {
       const wrap = document.createElement("section");
-      wrap.className = folder.collapsed ? "grades-folder is-collapsed" : "grades-folder";
+      wrap.className = folder.collapsed ? "grades-folder is-hidden" : "grades-folder";
       wrap.dataset.folderId = folder.id;
 
       const head = document.createElement("div");
@@ -1600,17 +1611,23 @@
       name.addEventListener("input", () => {
         folder.name = name.value;
         save();
+        renderCourses();
+        renderFolderMenu();
       });
       const members = state.courses.filter((item) => item.folderId === folder.id);
       const meta = document.createElement("span");
       meta.className = "grades-folder-meta";
+      const hiddenCount = folder.collapsed
+        ? members.filter((item) => item.id !== course.id).length
+        : 0;
       meta.textContent = folder.collapsed
-        ? `${members.length} filed away`
+        ? `${hiddenCount} hidden`
         : `${members.length} ${members.length === 1 ? "course" : "courses"}`;
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = "details";
-      toggle.textContent = folder.collapsed ? "Show" : "File away";
+      toggle.textContent = folder.collapsed ? "Show" : "Hide";
+      toggle.setAttribute("aria-pressed", folder.collapsed ? "true" : "false");
       toggle.addEventListener("click", () => {
         folder.collapsed = !folder.collapsed;
         paint();
@@ -1641,11 +1658,19 @@
 
       const list = document.createElement("div");
       list.className = "grades-folder-courses";
-      members.filter(listed).forEach((item) => list.append(makeCourseRow(item)));
+      const shown = folder.collapsed
+        ? members.filter((item) => item.id === course.id)
+        : members;
+      shown.forEach((item) => list.append(makeCourseRow(item)));
       if (!members.length) {
         const empty = document.createElement("p");
         empty.className = "grades-note";
         empty.textContent = "No courses in this folder yet.";
+        list.append(empty);
+      } else if (folder.collapsed && !shown.length) {
+        const empty = document.createElement("p");
+        empty.className = "grades-note";
+        empty.textContent = "Hidden. Show the folder to see its courses.";
         list.append(empty);
       }
       wrap.append(list);
@@ -1653,93 +1678,62 @@
     });
 
     const unfiled = state.courses.filter((item) => !folderById(item.folderId));
-    const unfiledWrap = document.createElement("section");
-    unfiledWrap.className = "grades-folder";
-    const unfiledHead = document.createElement("div");
-    unfiledHead.className = "grades-folder-head";
-    const unfiledTitle = document.createElement("span");
-    unfiledTitle.className = "grades-folder-meta";
-    unfiledTitle.textContent = "Unfiled";
-    unfiledHead.append(unfiledTitle);
-    unfiledWrap.append(unfiledHead);
-    const unfiledList = document.createElement("div");
-    unfiledList.className = "grades-folder-courses";
-    unfiled.filter(listed).forEach((item) => unfiledList.append(makeCourseRow(item)));
-    if (!unfiled.length) {
-      const empty = document.createElement("p");
-      empty.className = "grades-note";
-      empty.textContent = "Every course is in a folder.";
-      unfiledList.append(empty);
-    } else if (!unfiled.filter(listed).length) {
-      const empty = document.createElement("p");
-      empty.className = "grades-note";
-      empty.textContent = "No unfiled courses match this tag.";
-      unfiledList.append(empty);
-    }
-    unfiledWrap.append(unfiledList);
-    folderListEl.append(unfiledWrap);
-
-    if (courseFolderEl) {
-      courseFolderEl.replaceChildren();
-      const none = document.createElement("option");
-      none.value = "";
-      none.textContent = "Unfiled";
-      none.selected = !folderById(course.folderId);
-      courseFolderEl.append(none);
-      (state.folders || []).forEach((folder) => {
-        const option = document.createElement("option");
-        option.value = folder.id;
-        option.textContent = folder.name.trim() || "Folder";
-        option.selected = course.folderId === folder.id;
-        courseFolderEl.append(option);
-      });
+    if (unfiled.length || !(state.folders || []).length) {
+      const unfiledWrap = document.createElement("section");
+      unfiledWrap.className = "grades-folder";
+      const unfiledHead = document.createElement("div");
+      unfiledHead.className = "grades-folder-head";
+      const unfiledTitle = document.createElement("span");
+      unfiledTitle.className = "grades-folder-meta";
+      unfiledTitle.textContent = (state.folders || []).length ? "Unfiled" : "All courses";
+      unfiledHead.append(unfiledTitle);
+      unfiledWrap.append(unfiledHead);
+      const unfiledList = document.createElement("div");
+      unfiledList.className = "grades-folder-courses";
+      unfiled.forEach((item) => unfiledList.append(makeCourseRow(item)));
+      unfiledWrap.append(unfiledList);
+      folderListEl.append(unfiledWrap);
     }
 
-    if (courseTagsEl) {
-      courseTagsEl.replaceChildren();
-      (course.tags || []).forEach((tag) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "grades-tag-remove";
-        button.textContent = `${tag} ×`;
-        button.setAttribute("aria-label", `Remove tag ${tag}`);
-        button.addEventListener("click", () => {
-          course.tags = (course.tags || []).filter((entry) => entry.toLowerCase() !== tag.toLowerCase());
-          if (state.tagFilter && state.tagFilter.toLowerCase() === tag.toLowerCase() && !allCourseTags().some((entry) => entry.toLowerCase() === tag.toLowerCase())) {
-            state.tagFilter = "";
-          }
-          paint();
-        });
-        courseTagsEl.append(button);
-      });
-      if (!(course.tags || []).length) {
-        const empty = document.createElement("span");
-        empty.className = "grades-folder-meta";
-        empty.textContent = "No tags yet";
-        courseTagsEl.append(empty);
-      }
-    }
+    renderFolderMenu();
+  }
 
-    const filed = folderById(course.folderId);
-    if (filed && filed.collapsed) {
-      setOrgNote(`“${course.name.trim() || "This course"}” is filed away in ${filed.name.trim() || "a folder"}. Show the folder to see it in the list.`);
-    } else if (state.tagFilter && !courseMatchesTag(course, state.tagFilter)) {
-      setOrgNote(`“${course.name.trim() || "This course"}” stays open, but it is hidden from the filtered list.`);
-    } else {
-      setOrgNote("");
-    }
+  function appendCourseOption(parent, item, course) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name || "Untitled course";
+    option.selected = item.id === course.id;
+    parent.append(option);
   }
 
   function renderCourses() {
     const course = activeCourse();
     courseSelect.replaceChildren();
-    visibleCourses().forEach((item) => {
-      const option = document.createElement("option");
-      option.value = item.id;
-      option.textContent = item.name || "Untitled course";
-      option.selected = item.id === course.id;
-      courseSelect.append(option);
+    const visible = visibleCourses();
+    const visibleIds = new Set(visible.map((item) => item.id));
+    (state.folders || []).forEach((folder) => {
+      const members = state.courses.filter(
+        (item) => item.folderId === folder.id && visibleIds.has(item.id)
+      );
+      if (!members.length) return;
+      const group = document.createElement("optgroup");
+      group.label = folder.collapsed
+        ? `${folder.name.trim() || "Folder"} (hidden)`
+        : folder.name.trim() || "Folder";
+      members.forEach((item) => appendCourseOption(group, item, course));
+      courseSelect.append(group);
     });
+    const unfiled = visible.filter((item) => !folderById(item.folderId));
+    if (unfiled.length) {
+      if ((state.folders || []).length) {
+        const group = document.createElement("optgroup");
+        group.label = "Unfiled";
+        unfiled.forEach((item) => appendCourseOption(group, item, course));
+        courseSelect.append(group);
+      } else {
+        unfiled.forEach((item) => appendCourseOption(courseSelect, item, course));
+      }
+    }
     if (document.activeElement !== courseNameEl) {
       courseNameEl.value = course.name;
     }
@@ -1785,6 +1779,8 @@
         if (
           !category.name ||
           PRESETS.some((p) => p.label === category.name) ||
+          category.name === "Quizzes" ||
+          category.name === "Projects" ||
           category.name === "Exams"
         ) {
           category.name = presetLabel(category.type);
@@ -2369,7 +2365,7 @@
 
   function paint() {
     renderCourses();
-    renderOrganizer();
+    renderFolderBoard();
     renderSetup();
     renderScorePanels();
     compute();
@@ -2386,7 +2382,6 @@
     const course = makeCourse({ name: "" });
     state.courses.push(course);
     state.activeCourseId = course.id;
-    state.tagFilter = "";
     paint();
     courseNameEl.focus();
     courseNameEl.select();
@@ -2472,12 +2467,12 @@
     course.name = courseNameEl.value;
     const option = courseSelect.selectedOptions[0];
     if (option) option.textContent = course.name.trim() || "Untitled course";
-    const row = folderListEl?.querySelector(`.grades-course-row[aria-current="true"]`);
-    if (row) {
-      const tags = row.querySelector(".grades-course-row-tags");
-      row.replaceChildren(document.createTextNode(course.name.trim() || "Untitled course"));
-      if (tags) row.append(tags);
-    }
+    const open = folderListEl?.querySelector(`.grades-course-row[aria-current="true"] .grades-course-open`);
+    if (open) open.textContent = course.name.trim() || "Untitled course";
+    const menu = folderListEl?.querySelector(
+      `.grades-course-row[aria-current="true"] .grades-course-folder-menu`
+    );
+    if (menu) menu.setAttribute("aria-label", `Folder for ${course.name.trim() || "Untitled course"}`);
     save();
   });
 
@@ -2569,22 +2564,21 @@
     courseFolderEl.addEventListener("change", () => {
       const course = activeCourse();
       const next = courseFolderEl.value;
+      if (next === "__new__") {
+        if (!Array.isArray(state.folders)) state.folders = [];
+        const folder = { id: uid(), name: "New folder", collapsed: false };
+        state.folders.push(folder);
+        course.folderId = folder.id;
+        paint();
+        const input = folderListEl?.querySelector(`[data-folder-id="${CSS.escape(folder.id)}"] input`);
+        if (input) {
+          input.focus();
+          input.select();
+        }
+        return;
+      }
       course.folderId = folderById(next) ? next : null;
       paint();
-    });
-  }
-
-  if (tagAddEl) {
-    tagAddEl.addEventListener("click", () => {
-      addTagToActiveCourse();
-    });
-  }
-
-  if (tagInputEl) {
-    tagInputEl.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter") return;
-      event.preventDefault();
-      addTagToActiveCourse();
     });
   }
 

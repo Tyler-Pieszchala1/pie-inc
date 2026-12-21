@@ -284,38 +284,26 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .grades-intro-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 1.5rem; }
 .grades-intro h1 { max-width: 12ch; margin-top: 0.25rem; font-size: clamp(2.2rem, 5vw, 3.4rem); }
 .grades-lead { max-width: 40rem; margin: 0.55rem 0 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.98rem; }
-.grades-org { margin: 1rem 0 0; padding: 0.85rem 0.9rem 0.95rem; border: 1px solid var(--line); border-radius: 1rem; background: color-mix(in srgb, var(--card) 82%, transparent); }
-.grades-org h2 { margin: 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
-.grades-tag-filters { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.15rem 0 0.7rem; }
-.grades-tag-filters:empty { display: none; }
-.grades-tag-chip, .grades-tag-filter { border: 1px solid var(--line); border-radius: 999px; padding: 0.28rem 0.7rem; background: transparent; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.78rem; cursor: pointer; }
-.grades-tag-chip:hover, .grades-tag-filter:hover { color: var(--ink); border-color: var(--ink); }
-.grades-tag-filter[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-.grades-tag-chip { cursor: default; }
-.grades-folder-list { display: grid; gap: 0.55rem; }
+.grades-folder-board { margin: 1rem 0 0; padding: 0.85rem 0.9rem 0.95rem; border: 1px solid var(--line); border-radius: 1rem; background: color-mix(in srgb, var(--card) 82%, transparent); }
+.grades-folder-board h2 { margin: 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+.grades-folder-list { display: grid; gap: 0.55rem; margin-top: 0.55rem; }
 .grades-folder { border-top: 1px solid var(--line); padding-top: 0.5rem; }
 .grades-folder-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.55rem; }
 .grades-folder-head input { flex: 1 1 10rem; min-width: 0; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.4rem 0.65rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; }
 .grades-folder-head input:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
 .grades-folder-meta { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.78rem; }
 .grades-folder-courses { display: grid; gap: 0.2rem; margin: 0.4rem 0 0; }
-.grades-folder.is-collapsed .grades-folder-courses { display: none; }
-.grades-course-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.55rem; width: 100%; border: 0; border-radius: 0.7rem; padding: 0.45rem 0.55rem; background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; text-align: left; cursor: pointer; }
+.grades-course-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7.5rem, 10rem); align-items: center; gap: 0.35rem 0.55rem; width: 100%; border: 0; border-radius: 0.7rem; padding: 0.25rem 0.35rem; background: transparent; color: var(--ink); }
 .grades-course-row:hover { background: var(--hover); }
 .grades-course-row[aria-current="true"] { background: color-mix(in srgb, var(--amber) 16%, transparent); }
-.grades-course-row-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-left: auto; }
-.grades-org-active { display: grid; grid-template-columns: minmax(10rem, 0.8fr) minmax(0, 1.2fr); gap: 0.7rem; margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
-.grades-course-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; min-height: 1.4rem; }
-.grades-tag-add { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-.grades-tag-add input { flex: 1 1 8rem; min-width: 0; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.55rem 0.7rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; }
-.grades-tag-add input:focus, .grades-course-pick select:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
-.grades-tag-remove { border: 1px solid var(--line); border-radius: 999px; padding: 0.22rem 0.55rem; background: transparent; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.74rem; cursor: pointer; }
-.grades-tag-remove:hover { color: var(--hold); border-color: var(--hold); }
+.grades-course-open { border: 0; background: transparent; color: inherit; font: inherit; font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; text-align: left; cursor: pointer; padding: 0.3rem 0.2rem; min-width: 0; }
+.grades-course-folder-menu { width: 100%; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.35rem 0.5rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.82rem; }
+.grades-course-folder-menu:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
 @media (max-width: 760px) {
-  .grades-org-active { grid-template-columns: 1fr; }
+  .grades-course-row { grid-template-columns: 1fr; }
 }
 .grades-courses { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.7rem 0.85rem; }
-.grades-course-bar { display: grid; grid-template-columns: minmax(8.5rem, 0.85fr) minmax(10rem, 1.15fr) auto; gap: 0.55rem; align-items: end; padding: 0.55rem 0.65rem 0.65rem; border: 1px solid var(--line); border-radius: 1rem; background: color-mix(in srgb, var(--card) 82%, transparent); }
+.grades-course-bar { display: grid; grid-template-columns: minmax(8.5rem, 0.85fr) minmax(10rem, 1.15fr) minmax(8.5rem, 0.85fr) auto; gap: 0.55rem; align-items: end; padding: 0.55rem 0.65rem 0.65rem; border: 1px solid var(--line); border-radius: 1rem; background: color-mix(in srgb, var(--card) 82%, transparent); }
 .grades-mode { display: flex; align-items: center; padding: 0.18rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); width: max-content; }
 .grades-mode .segment { border: 0; border-radius: 999px; padding: 0.38rem 0.75rem; background: transparent; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.84rem; cursor: pointer; }
 .grades-mode .segment[aria-pressed="true"] { background: var(--ink); color: var(--bg); }

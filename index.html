@@ -294,6 +294,10 @@
               <span>Rename</span>
               <input id="grades-course-name" type="text" maxlength="80" autocomplete="off" placeholder="Name this course" spellcheck="false">
             </label>
+            <label class="grades-course-pick">
+              <span>Folder</span>
+              <select id="grades-course-folder"></select>
+            </label>
             <div class="grades-course-pick">
               <span>Score by</span>
               <div class="grades-mode" id="grades-score-mode" role="tablist" aria-label="Score by percentage or points">
@@ -311,29 +315,12 @@
         </div>
       </div>
       <p class="grades-lead">Set up categories, enter scores, drop the lowest, and see what you still need on the work left.</p>
-      <section class="grades-org" aria-labelledby="grades-org-heading">
+      <section class="grades-folder-board" aria-labelledby="grades-folder-heading">
         <div class="grades-board-head">
-          <h2 id="grades-org-heading">Organize courses</h2>
+          <h2 id="grades-folder-heading">Courses</h2>
           <button class="details" id="grades-folder-add" type="button">Add folder</button>
         </div>
-        <p class="grades-hint">Put courses in folders and file a folder away. Add tags to a course, then filter the list by tag.</p>
-        <div class="grades-tag-filters" id="grades-tag-filters" role="group" aria-label="Filter courses by tag"></div>
         <div class="grades-folder-list" id="grades-folder-list"></div>
-        <div class="grades-org-active">
-          <label class="grades-course-pick">
-            <span>Folder</span>
-            <select id="grades-course-folder"></select>
-          </label>
-          <div class="grades-course-pick">
-            <span>Tags</span>
-            <div class="grades-course-tags" id="grades-course-tags"></div>
-            <div class="grades-tag-add">
-              <input id="grades-tag-input" type="text" maxlength="24" autocomplete="off" placeholder="Add a tag" spellcheck="false">
-              <button class="details" id="grades-tag-add" type="button">Add tag</button>
-            </div>
-          </div>
-        </div>
-        <p class="grades-note" id="grades-org-note" hidden></p>
       </section>
     </section>
 
@@ -381,7 +368,7 @@
             <h2 id="setup-heading">Course setup</h2>
             <button class="details" id="grades-cat-add" type="button">Add category</button>
           </div>
-          <p class="grades-hint">Pick categories, name them (especially Custom), set how many items each has, and what % of the course they are.</p>
+          <p class="grades-hint">Pick a type, name the section, set how many items it has, and what % of the course it is.</p>
           <div id="grades-setup" class="grades-setup-list"></div>
           <p class="grades-note" id="grades-weight-note"></p>
         </section>
