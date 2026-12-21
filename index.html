@@ -131,6 +131,17 @@
                   <button type="button" id="favorites-only" aria-pressed="false">Show favorites only</button>
                 </div>
               </section>
+              <section id="fav-preset-section">
+                <h2>Presets</h2>
+                <p class="preset-note">Save the current favorites as a named pack. Switching a preset replaces the active set.</p>
+                <div class="preset-save">
+                  <label class="visually-hidden" for="favorites-preset-name">Preset name</label>
+                  <input id="favorites-preset-name" type="text" maxlength="40" placeholder="Name this set" autocomplete="off">
+                  <button type="button" id="favorites-preset-save">Save preset</button>
+                </div>
+                <div class="preset-list" id="favorites-preset-list"></div>
+                <p class="list-search-empty" id="favorites-preset-empty">No saved presets yet.</p>
+              </section>
               <section>
                 <h2>Company</h2>
                 <div class="choices" id="fav-who-choices"></div>
