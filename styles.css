@@ -288,10 +288,18 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .grades-folder-board h2 { margin: 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
 .grades-folder-list { display: grid; gap: 0.55rem; margin-top: 0.55rem; }
 .grades-folder { border-top: 1px solid var(--line); padding-top: 0.5rem; }
-.grades-folder-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.55rem; }
-.grades-folder-head input { flex: 1 1 10rem; min-width: 0; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.4rem 0.65rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; }
+.grades-folder-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.45rem 0.7rem; }
+.grades-folder-head input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.4rem 0.65rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; }
 .grades-folder-head input:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
-.grades-folder-meta { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.78rem; }
+.grades-folder-meta { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.78rem; white-space: nowrap; }
+.grades-folder-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.45rem 0.65rem; }
+.grades-folder-head .details { flex: 0 0 auto; min-width: 4.75rem; padding: 0.45rem 0.9rem; white-space: nowrap; text-align: center; }
+.grades-folder-head .grade-remove { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 760px) {
+  .grades-folder-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .grades-folder-head input { grid-column: 1 / -1; }
+  .grades-folder-actions { justify-self: end; }
+}
 .grades-folder-courses { display: grid; gap: 0.2rem; margin: 0.4rem 0 0; }
 .grades-course-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7.5rem, 10rem); align-items: center; gap: 0.35rem 0.55rem; width: 100%; border: 0; border-radius: 0.7rem; padding: 0.25rem 0.35rem; background: transparent; color: var(--ink); }
 .grades-course-row:hover { background: var(--hover); }

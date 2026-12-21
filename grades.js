@@ -1628,6 +1628,12 @@
       toggle.className = "details";
       toggle.textContent = folder.collapsed ? "Show" : "Hide";
       toggle.setAttribute("aria-pressed", folder.collapsed ? "true" : "false");
+      toggle.setAttribute(
+        "aria-label",
+        folder.collapsed
+          ? `Show folder ${folder.name.trim() || "Folder"}`
+          : `Hide folder ${folder.name.trim() || "Folder"}`
+      );
       toggle.addEventListener("click", () => {
         folder.collapsed = !folder.collapsed;
         paint();
@@ -1653,7 +1659,10 @@
           }
         );
       });
-      head.append(name, meta, toggle, remove);
+      const actions = document.createElement("div");
+      actions.className = "grades-folder-actions";
+      actions.append(toggle, remove);
+      head.append(name, meta, actions);
       wrap.append(head);
 
       const list = document.createElement("div");
