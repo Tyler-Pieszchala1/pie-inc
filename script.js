@@ -36,6 +36,8 @@ const detailStatus = document.querySelector("#detail-status");
 const detailWhen = document.querySelector("#detail-when");
 const detailSlipNote = document.querySelector("#detail-slip-note");
 const detailUntil = document.querySelector("#detail-until");
+const detailSchedule = document.querySelector("#detail-schedule");
+const detailSite = document.querySelector("#detail-site");
 const detailShot = document.querySelector("#detail-shot");
 const detailPhoto = document.querySelector("#detail-photo");
 const detailBrief = document.querySelector("#detail-brief");
@@ -1045,7 +1047,7 @@ function flightSteps(launch) {
 }
 
 function purposeFact(type) {
-  if (!type) return "";
+  if (!type || /^(unknown|tbd|n\/a|none)$/i.test(String(type).trim())) return "";
   if (!isPlain()) return type;
   const gloss = purposeGloss.find(([test]) => test.test(type));
   return gloss ? `${type}. ${gloss[1]}` : type;
@@ -1114,6 +1116,51 @@ function boosterTag(booster) {
   return [serial, flights ? `flight ${flights}` : ""].filter(Boolean).join(" · ");
 }
 
+function precisionFact(launch) {
+  const labels = {
+    SEC: "Second",
+    MIN: "Minute",
+    HR: "Hour",
+    DAY: "Day",
+    M: "Month",
+    Q1: "First quarter",
+    Q2: "Second quarter",
+    Q3: "Third quarter",
+    Q4: "Fourth quarter",
+    Y: "Year"
+  };
+  const key = String(launch.precision || "").toUpperCase();
+  return labels[key] || key;
+}
+
+function stampFact(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const eastern = zoneParts(date, "America/New_York");
+  const utc = zoneParts(date, "UTC");
+  return `${eastern.day}, ${eastern.clock} Eastern · ${utc.clock} UTC`;
+}
+
+function windowFact(launch) {
+  const start = launch.windowStart || launch.net;
+  const end = launch.windowEnd || "";
+  if (!start) return "";
+  if (!end || end === start) return stampFact(start);
+  return `${stampFact(start)} – ${stampFact(end)}`;
+}
+
+function coordFact(launch) {
+  if (launch.latitude == null || launch.longitude == null) return "";
+  return `${Number(launch.latitude).toFixed(4)}°, ${Number(launch.longitude).toFixed(4)}°`;
+}
+
+function agenciesFact(launch) {
+  const names = Array.isArray(launch.agencies) ? launch.agencies.filter(Boolean) : [];
+  if (names.length === 1 && names[0] === launch.provider) return "";
+  return names.join(", ");
+}
+
 function orbitFact(name) {
   const orbit = isPlain() ? usableOrbit(name) : name;
   if (!orbit) return "";
@@ -1153,7 +1200,20 @@ function plainThrust(value) {
   return value ? compactPounds(value * 224.808943, "") : "";
 }
 
+function rocketConfigKnown(rocket) {
+  return Boolean(
+    rocket.description ||
+    rocket.length != null ||
+    rocket.diameter != null ||
+    rocket.mass != null ||
+    rocket.manufacturer ||
+    rocket.flights != null
+  );
+}
+
 function reuseFact(rocket) {
+  // mode=normal cache stores missing reusable as false. Hide that guess.
+  if (!rocketConfigKnown(rocket)) return "";
   if (rocket.reusable === true) return isPlain() ? "Yes. The booster is meant to land and fly again." : "Built to fly again";
   if (rocket.reusable === false) return isPlain() ? "This rocket is used once." : "Used once";
   return "";
@@ -1279,39 +1339,9 @@ function setText(node, value) {
   node.hidden = !value;
 }
 
-async function enrichLaunchDetail(launch) {
-  if (!launch || !launch.id || launch.detailReady) return;
-  const rocket = launch.rocketInfo || {};
-  const needsDetail =
-    !launch.watch ||
-    !launch.booster ||
-    !rocket.description ||
-    rocket.length == null ||
-    !(launch.timeline && launch.timeline.length);
-  if (!needsDetail) {
-    launch.detailReady = true;
-    return;
-  }
-  try {
-    const raw = await fetchLaunchLibraryJson(`${LL_LAUNCH}${encodeURIComponent(launch.id)}/?mode=detailed`);
-    const fresh = slimLaunch(raw);
-    fresh.group = launch.group;
-    fresh.detailReady = true;
-    const index = launches.findIndex((item) => item.id === launch.id);
-    if (index >= 0) launches[index] = { ...launches[index], ...fresh };
-    if (openLaunch && openLaunch.id === launch.id) {
-      openLaunch = index >= 0 ? launches[index] : { ...launch, ...fresh };
-      fillDetail(openLaunch);
-    }
-  } catch (problem) {
-    launch.detailReady = true;
-  }
-}
-
 function openDetail(launch) {
   if (!launch) return;
   fillDetail(launch);
-  enrichLaunchDetail(launch);
 }
 
 function fillDetail(launch) {
@@ -1324,6 +1354,12 @@ function fillDetail(launch) {
   paintFavButton(detailFav, launch);
   fillWhen(detailWhen, launch);
   fillSlipNote(detailSlipNote, launch);
+  fillFacts(detailSchedule, [
+    ["Time precision", precisionFact(launch)],
+    ["Window", timeIsExact(launch) ? "" : windowFact(launch)],
+    ["Status detail", launch.statusDetail],
+    ["Webcast", launch.live ? "Live" : ""]
+  ]);
   const outcome = outcomeOf(launch);
   delete detailUntil.dataset.net;
   delete detailUntil.dataset.up;
@@ -1363,10 +1399,17 @@ function fillDetail(launch) {
     [isPlain() ? "Purpose" : "Type", purposeFact(launch.missionType)],
     [isPlain() ? "Path" : "Orbit", orbitFact(launch.orbit)],
     [isPlain() ? "Who" : "Provider", launch.provider],
-    [isPlain() ? "Launch site" : "Pad", placeLine(launch)],
+    ["Agencies", agenciesFact(launch)],
+    ["Hold reason", launch.holdReason],
+    ["Fail reason", launch.failReason],
     ["Coast", coastGuide(launch) ? (isPlain() ? coastGuide(launch).plain : coastGuide(launch).short) : ""],
     ["Booster", boosterFact(launch.booster)],
     ["Landing", landingFact(launch.booster)]
+  ]);
+  fillFacts(detailSite, [
+    ["Pad", launch.pad],
+    ["Location", launch.location],
+    ["Coordinates", coordFact(launch)]
   ]);
 
   setText(detailRocketName, rocket.name || launch.rocket);
@@ -1388,7 +1431,7 @@ function fillDetail(launch) {
     ["GTO payload", kilograms(rocket.gto)]
   ]);
   fillFacts(detailRocket, [
-    ["Family", rocket.family],
+    ["Family", rocket.family || launch.rocketFamily],
     ["Variant", rocket.variant],
     [isPlain() ? "Built by" : "Maker", rocket.manufacturer],
     [isPlain() ? "Flies again" : "Reuse", reuseFact(rocket)],
@@ -2810,7 +2853,6 @@ applyViewChrome();
 
 const LL_UPCOMING = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=normal";
 const LL_PREVIOUS = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode=normal";
-const LL_LAUNCH = "https://ll.thespacedevs.com/2.2.0/launch/";
 // Scheduled shared cache on main — live browsers read this instead of calling Launch Library.
 const SHARED_LAUNCHES_URL =
   "https://raw.githubusercontent.com/Tyler-Pieszchala1/pie-inc/main/launches.json";
@@ -2904,7 +2946,7 @@ function slimRocket(cfg) {
     leo: asNumber(cfg.leo_capacity),
     gto: asNumber(cfg.gto_capacity),
     thrust: asNumber(cfg.to_thrust),
-    reusable: Boolean(cfg.reusable),
+    reusable: typeof cfg.reusable === "boolean" ? cfg.reusable : null,
     maiden: cfg.maiden_flight || "",
     flights: asNumber(cfg.total_launch_count),
     successes: asNumber(cfg.successful_launches),

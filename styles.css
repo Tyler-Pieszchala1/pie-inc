@@ -221,8 +221,16 @@ dialog::backdrop { background: var(--backdrop); }
 #detail-status { margin-top: 0.15rem; }
 #detail-title { margin: 0.4rem 0px 0.7rem; max-width: 18ch; font-size: clamp(2rem, 4vw, 3.2rem); font-weight: 500; letter-spacing: -0.04em; line-height: 1.08; }
 #detail-until { margin: 0.3rem 0px 0px; color: var(--amber); }
+.detail-schedule { margin-top: 0.75rem; padding: 0.75rem 0.85rem; border: 1px solid var(--line); border-radius: 0.9rem; background: var(--card); }
+.detail-schedule[hidden] { display: none; }
+.detail-schedule { grid-template-columns: 7.8rem minmax(0px, 1fr); }
+#detail-site { grid-template-columns: 7.2rem minmax(0px, 1fr); }
+#detail-site dd:last-child { white-space: nowrap; }
 .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem; margin-top: 1.3rem; }
 .detail-grid h3 { margin: 0px; font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.detail-rocket-heading { margin-top: 1.25rem; }
+#detail-site:empty, #detail-site[hidden] { display: none; }
+.detail-site-heading:has(+ #detail-site[hidden]) { display: none; }
 .detail-lead { margin: 0.7rem 0px 0px; font-size: 1.35rem; }
 .detail-copy { margin: 0.6rem 0px 0px; color: var(--muted); }
 .detail-copy.is-status { margin-top: 0.45rem; color: var(--muted); font-size: 0.92rem; }

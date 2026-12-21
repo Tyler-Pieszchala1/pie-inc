@@ -118,7 +118,7 @@ def slim_rocket(cfg):
         "leo": num(cfg.get("leo_capacity")),
         "gto": num(cfg.get("gto_capacity")),
         "thrust": num(cfg.get("to_thrust")),
-        "reusable": bool(cfg.get("reusable")),
+        "reusable": flag(cfg.get("reusable")),
         "maiden": cfg.get("maiden_flight") or "",
         "flights": num(cfg.get("total_launch_count")),
         "successes": num(cfg.get("successful_launches")),
