@@ -88,6 +88,10 @@ const favoritesPresetName = document.querySelector("#favorites-preset-name");
 const favoritesPresetSave = document.querySelector("#favorites-preset-save");
 const favoritesPresetList = document.querySelector("#favorites-preset-list");
 const favoritesPresetEmpty = document.querySelector("#favorites-preset-empty");
+const favoritesPresetUndo = document.querySelector("#favorites-preset-undo");
+const favoritesPresetUndoMsg = document.querySelector("#favorites-preset-undo-msg");
+const favoritesPresetUndoAction = document.querySelector("#favorites-preset-undo-action");
+const PRESET_UNDO_MS = 8000;
 const settingsSearch = document.querySelector("#settings-search");
 const settingsSearchEmpty = document.querySelector("#settings-search-empty");
 const heroFav = document.querySelector("#hero-fav");
@@ -114,6 +118,7 @@ let catalogSearchSeq = 0;
 let favoritePresets = [];
 let activePresetId = "";
 let favoritesOnly = false;
+let pendingPresetUndo = null;
 
 try {
   const saved = localStorage.getItem("launch-audience");
@@ -2003,7 +2008,8 @@ function renderFavoritePresets() {
     remove.type = "button";
     remove.className = "preset-delete";
     remove.dataset.presetId = preset.id;
-    remove.textContent = "Delete";
+    remove.setAttribute("aria-label", `Delete ${preset.name}`);
+    remove.textContent = "×";
     row.append(apply, remove);
     favoritesPresetList.appendChild(row);
   });
@@ -2043,11 +2049,45 @@ function switchFavoritePreset(id) {
   if (launches.length) render();
 }
 
+function hidePresetUndoToast() {
+  if (pendingPresetUndo?.timer) clearTimeout(pendingPresetUndo.timer);
+  pendingPresetUndo = null;
+  if (favoritesPresetUndo) favoritesPresetUndo.hidden = true;
+}
+
+function offerPresetUndo(deleted) {
+  hidePresetUndoToast();
+  pendingPresetUndo = {
+    ...deleted,
+    timer: setTimeout(() => hidePresetUndoToast(), PRESET_UNDO_MS)
+  };
+  if (favoritesPresetUndoMsg) favoritesPresetUndoMsg.textContent = `Deleted ${deleted.preset.name}`;
+  if (favoritesPresetUndo) favoritesPresetUndo.hidden = false;
+}
+
+function undoDeletedFavoritePreset() {
+  if (!pendingPresetUndo) return;
+  const { preset, index, activeId } = pendingPresetUndo;
+  hidePresetUndoToast();
+  if (favoritePresets.some((row) => row.id === preset.id)) return;
+  const next = favoritePresets.slice();
+  next.splice(Math.max(0, Math.min(index, next.length)), 0, preset);
+  favoritePresets = next;
+  if (activeId && !activePresetId) activePresetId = activeId;
+  saveFavoritePresets();
+  renderFavoritePresets();
+}
+
 function deleteFavoritePreset(id) {
+  const index = favoritePresets.findIndex((row) => row.id === id);
+  if (index < 0) return;
+  const preset = favoritePresets[index];
+  const wasActiveId = activePresetId === id ? id : "";
   favoritePresets = favoritePresets.filter((row) => row.id !== id);
   if (activePresetId === id) activePresetId = "";
   saveFavoritePresets();
   renderFavoritePresets();
+  offerPresetUndo({ preset, index, activeId: wasActiveId });
 }
 
 function closeSettingsPanel() {
@@ -2683,6 +2723,9 @@ favoritesPresetList.addEventListener("click", (event) => {
   if (button.classList.contains("preset-delete")) deleteFavoritePreset(button.dataset.presetId);
   else switchFavoritePreset(button.dataset.presetId);
 });
+if (favoritesPresetUndoAction) {
+  favoritesPresetUndoAction.addEventListener("click", undoDeletedFavoritePreset);
+}
 
 function canScroll(element, deltaY) {
   const overflow = getComputedStyle(element).overflowY;
@@ -2708,6 +2751,7 @@ trapPanelWheel(favoritesPanel, favoritesRoot);
 
 document.addEventListener("click", (event) => {
   const target = event.target;
+  if (favoritesPresetUndo && favoritesPresetUndo.contains(target)) return;
   const inSettings = settings.contains(target);
   const inFavorites = favoritesRoot.contains(target);
   let closed = false;
