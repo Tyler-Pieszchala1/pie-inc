@@ -84,6 +84,14 @@ const favMissionChoices = document.querySelector("#fav-mission-choices");
 const favMissionSection = document.querySelector("#fav-mission-section");
 const favoritesSearch = document.querySelector("#favorites-search");
 const favoritesSearchEmpty = document.querySelector("#favorites-search-empty");
+const favoritesPresetName = document.querySelector("#favorites-preset-name");
+const favoritesPresetSave = document.querySelector("#favorites-preset-save");
+const favoritesPresetList = document.querySelector("#favorites-preset-list");
+const favoritesPresetEmpty = document.querySelector("#favorites-preset-empty");
+const favoritesPresetUndo = document.querySelector("#favorites-preset-undo");
+const favoritesPresetUndoMsg = document.querySelector("#favorites-preset-undo-msg");
+const favoritesPresetUndoAction = document.querySelector("#favorites-preset-undo-action");
+const PRESET_UNDO_MS = 8000;
 const settingsSearch = document.querySelector("#settings-search");
 const settingsSearchEmpty = document.querySelector("#settings-search-empty");
 const heroFav = document.querySelector("#hero-fav");
@@ -91,6 +99,7 @@ const detailFav = document.querySelector("#detail-fav");
 
 const FAVORITES_KEY = "launch-favorites";
 const FAVORITES_ONLY_KEY = "launch-favorites-only";
+const FAVORITE_PRESETS_KEY = "launch-favorite-presets";
 
 let launches = [];
 let pastError = false;
@@ -106,7 +115,10 @@ let favoriteExtras = { who: [], where: [], rocket: [], missions: [] };
 let catalogHits = { who: [], where: [], rocket: [], missions: [] };
 let catalogSearchTimer = 0;
 let catalogSearchSeq = 0;
+let favoritePresets = [];
+let activePresetId = "";
 let favoritesOnly = false;
+let pendingPresetUndo = null;
 
 try {
   const saved = localStorage.getItem("launch-audience");
@@ -1915,12 +1927,167 @@ function clearFavoritePicks() {
   favoriteLaunches.clear();
   favoriteExtras = { who: [], where: [], rocket: [], missions: [] };
   favoritesOnly = false;
+  activePresetId = "";
   favoritesRoot.querySelectorAll(".choice input").forEach((input) => {
     input.checked = false;
   });
   saveFavoritesState();
   syncFavButtons();
+  renderFavoritePresets();
   if (launches.length) render();
+}
+
+function snapshotFavoriteSet() {
+  return {
+    who: [...favoriteDims.who],
+    where: [...favoriteDims.where],
+    rocket: [...favoriteDims.rocket],
+    launches: [...favoriteLaunches],
+    extras: {
+      who: favoriteExtras.who.map((item) => ({ id: item.id, label: item.label })),
+      where: favoriteExtras.where.map((item) => ({ id: item.id, label: item.label })),
+      rocket: favoriteExtras.rocket.map((item) => ({ id: item.id, label: item.label })),
+      missions: favoriteExtras.missions.map((item) => ({ id: item.id, label: item.label }))
+    }
+  };
+}
+
+function applyFavoriteSnapshot(snapshot) {
+  const saved = snapshot && typeof snapshot === "object" ? snapshot : {};
+  favoriteDims = {
+    who: asIdSet(saved.who),
+    where: asIdSet(saved.where),
+    rocket: asIdSet(saved.rocket)
+  };
+  favoriteLaunches = asIdSet(saved.launches);
+  favoriteExtras = {
+    who: asExtraList(saved.extras && saved.extras.who),
+    where: asExtraList(saved.extras && saved.extras.where),
+    rocket: asExtraList(saved.extras && saved.extras.rocket),
+    missions: asExtraList(saved.extras && saved.extras.missions)
+  };
+}
+
+function readFavoritePresets() {
+  favoritePresets = [];
+  activePresetId = "";
+  try {
+    const saved = JSON.parse(localStorage.getItem(FAVORITE_PRESETS_KEY) || "null");
+    const rows = Array.isArray(saved) ? saved : (saved && Array.isArray(saved.presets) ? saved.presets : []);
+    favoritePresets = rows.filter((row) => row && typeof row.id === "string" && typeof row.name === "string" && row.name.trim());
+    if (saved && typeof saved.activeId === "string") activePresetId = saved.activeId;
+  } catch (error) {
+    favoritePresets = [];
+    activePresetId = "";
+  }
+}
+
+function saveFavoritePresets() {
+  try {
+    localStorage.setItem(FAVORITE_PRESETS_KEY, JSON.stringify({
+      activeId: activePresetId,
+      presets: favoritePresets
+    }));
+  } catch (error) {
+    // Presets still work for this visit if storage is blocked.
+  }
+}
+
+function renderFavoritePresets() {
+  favoritesPresetList.replaceChildren();
+  favoritePresets.forEach((preset) => {
+    const row = document.createElement("div");
+    row.className = "preset-item";
+    const apply = document.createElement("button");
+    apply.type = "button";
+    apply.className = "preset-apply";
+    apply.dataset.presetId = preset.id;
+    apply.textContent = preset.name;
+    apply.setAttribute("aria-pressed", preset.id === activePresetId ? "true" : "false");
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "preset-delete";
+    remove.dataset.presetId = preset.id;
+    remove.setAttribute("aria-label", `Delete ${preset.name}`);
+    remove.textContent = "×";
+    row.append(apply, remove);
+    favoritesPresetList.appendChild(row);
+  });
+  favoritesPresetEmpty.hidden = favoritePresets.length > 0;
+}
+
+function saveCurrentFavoritePreset() {
+  const name = String(favoritesPresetName.value || "").trim();
+  if (!name) {
+    favoritesPresetName.focus();
+    return;
+  }
+  const existing = favoritePresets.find((preset) => preset.name.toLowerCase() === name.toLowerCase());
+  const preset = {
+    id: existing ? existing.id : `preset-${Date.now()}`,
+    name,
+    set: snapshotFavoriteSet()
+  };
+  favoritePresets = favoritePresets.filter((row) => row.id !== preset.id);
+  favoritePresets.push(preset);
+  activePresetId = preset.id;
+  saveFavoritePresets();
+  favoritesPresetName.value = "";
+  renderFavoritePresets();
+}
+
+function switchFavoritePreset(id) {
+  const preset = favoritePresets.find((row) => row.id === id);
+  if (!preset) return;
+  applyFavoriteSnapshot(preset.set);
+  activePresetId = preset.id;
+  saveFavoritesState();
+  saveFavoritePresets();
+  if (launches.length) buildFavorites();
+  syncFavButtons();
+  renderFavoritePresets();
+  if (launches.length) render();
+}
+
+function hidePresetUndoToast() {
+  if (pendingPresetUndo?.timer) clearTimeout(pendingPresetUndo.timer);
+  pendingPresetUndo = null;
+  if (favoritesPresetUndo) favoritesPresetUndo.hidden = true;
+}
+
+function offerPresetUndo(deleted) {
+  hidePresetUndoToast();
+  pendingPresetUndo = {
+    ...deleted,
+    timer: setTimeout(() => hidePresetUndoToast(), PRESET_UNDO_MS)
+  };
+  if (favoritesPresetUndoMsg) favoritesPresetUndoMsg.textContent = `Deleted ${deleted.preset.name}`;
+  if (favoritesPresetUndo) favoritesPresetUndo.hidden = false;
+}
+
+function undoDeletedFavoritePreset() {
+  if (!pendingPresetUndo) return;
+  const { preset, index, activeId } = pendingPresetUndo;
+  hidePresetUndoToast();
+  if (favoritePresets.some((row) => row.id === preset.id)) return;
+  const next = favoritePresets.slice();
+  next.splice(Math.max(0, Math.min(index, next.length)), 0, preset);
+  favoritePresets = next;
+  if (activeId && !activePresetId) activePresetId = activeId;
+  saveFavoritePresets();
+  renderFavoritePresets();
+}
+
+function deleteFavoritePreset(id) {
+  const index = favoritePresets.findIndex((row) => row.id === id);
+  if (index < 0) return;
+  const preset = favoritePresets[index];
+  const wasActiveId = activePresetId === id ? id : "";
+  favoritePresets = favoritePresets.filter((row) => row.id !== id);
+  if (activePresetId === id) activePresetId = "";
+  saveFavoritePresets();
+  renderFavoritePresets();
+  offerPresetUndo({ preset, index, activeId: wasActiveId });
 }
 
 function closeSettingsPanel() {
@@ -2434,6 +2601,8 @@ setTheme(theme);
 
 readChoice();
 readFavorites();
+readFavoritePresets();
+renderFavoritePresets();
 setWhen(choice.when);
 syncFavButtons();
 
@@ -2510,6 +2679,8 @@ function watchFavoriteChoices(container, selected, extraKind) {
     }
     saveFavoritesState();
     updateFavoritesButton();
+    activePresetId = "";
+    renderFavoritePresets();
     if (favoritesOnly) render();
   });
 }
@@ -2529,6 +2700,8 @@ favMissionChoices.addEventListener("change", (event) => {
   rememberFavoriteExtra("missions", input.value, (label && label.dataset.label) || "", input.checked);
   saveFavoritesState();
   updateFavoritesButton();
+  activePresetId = "";
+  renderFavoritePresets();
   if (favoritesOnly) render();
 });
 
@@ -2537,6 +2710,22 @@ favoritesSearch.addEventListener("input", () => {
   scheduleCatalogSearch();
 });
 settingsSearch.addEventListener("input", applySettingsSearch);
+
+favoritesPresetSave.addEventListener("click", saveCurrentFavoritePreset);
+favoritesPresetName.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  saveCurrentFavoritePreset();
+});
+favoritesPresetList.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || !button.dataset.presetId) return;
+  if (button.classList.contains("preset-delete")) deleteFavoritePreset(button.dataset.presetId);
+  else switchFavoritePreset(button.dataset.presetId);
+});
+if (favoritesPresetUndoAction) {
+  favoritesPresetUndoAction.addEventListener("click", undoDeletedFavoritePreset);
+}
 
 function canScroll(element, deltaY) {
   const overflow = getComputedStyle(element).overflowY;
@@ -2562,6 +2751,7 @@ trapPanelWheel(favoritesPanel, favoritesRoot);
 
 document.addEventListener("click", (event) => {
   const target = event.target;
+  if (favoritesPresetUndo && favoritesPresetUndo.contains(target)) return;
   const inSettings = settings.contains(target);
   const inFavorites = favoritesRoot.contains(target);
   let closed = false;
