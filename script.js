@@ -80,6 +80,10 @@ const favoritesOnlyBtn = document.querySelector("#favorites-only");
 const favWhoChoices = document.querySelector("#fav-who-choices");
 const favWhereChoices = document.querySelector("#fav-where-choices");
 const favRocketChoices = document.querySelector("#fav-rocket-choices");
+const favoritesSearch = document.querySelector("#favorites-search");
+const favoritesSearchEmpty = document.querySelector("#favorites-search-empty");
+const settingsSearch = document.querySelector("#settings-search");
+const settingsSearchEmpty = document.querySelector("#settings-search-empty");
 const heroFav = document.querySelector("#hero-fav");
 const detailFav = document.querySelector("#detail-fav");
 
@@ -1942,6 +1946,7 @@ function fillChoices(container, items, selected) {
     if (selected.has(item.id)) keep.add(item.id);
     const label = document.createElement("label");
     label.className = "choice";
+    label.dataset.label = item.label;
     const input = document.createElement("input");
     input.type = "checkbox";
     input.value = item.id;
@@ -1957,10 +1962,50 @@ function fillChoices(container, items, selected) {
   keep.forEach((id) => selected.add(id));
 }
 
+function listSearchQuery(input) {
+  return String((input && input.value) || "").trim().toLowerCase();
+}
+
+function filterPanelLists(containers, query, emptyNote) {
+  let visible = 0;
+  containers.forEach((container) => {
+    const section = container.closest("section");
+    let shown = 0;
+    container.querySelectorAll(".choice").forEach((label) => {
+      const text = String(label.dataset.label || label.textContent || "").toLowerCase();
+      const match = !query || text.includes(query);
+      label.hidden = !match;
+      if (match) shown += 1;
+    });
+    visible += shown;
+    if (section && container.querySelectorAll(".choice").length) {
+      section.hidden = Boolean(query) && shown === 0;
+    }
+  });
+  if (emptyNote) emptyNote.hidden = !query || visible > 0;
+}
+
+function applyFavoritesSearch() {
+  filterPanelLists(
+    [favWhoChoices, favWhereChoices, favRocketChoices],
+    listSearchQuery(favoritesSearch),
+    favoritesSearchEmpty
+  );
+}
+
+function applySettingsSearch() {
+  filterPanelLists(
+    [whoChoices, whereChoices, rocketChoices],
+    listSearchQuery(settingsSearch),
+    settingsSearchEmpty
+  );
+}
+
 function buildFavorites() {
   fillChoices(favWhoChoices, tally((launch) => whoOf(launch)), favoriteDims.who);
   fillChoices(favWhereChoices, tally((launch) => [whereOf(launch)]), favoriteDims.where);
   fillChoices(favRocketChoices, tally((launch) => [rocketOf(launch)]), favoriteDims.rocket);
+  applyFavoritesSearch();
   updateFavoritesButton();
 }
 
@@ -1970,6 +2015,7 @@ function buildSettings() {
   fillChoices(rocketChoices, tally((launch) => [rocketOf(launch)]), choice.rocket);
   setWhen(choice.when);
   refreshAvailability();
+  applySettingsSearch();
   updateSettingsButton();
   buildFavorites();
 }
@@ -2255,6 +2301,9 @@ watchChoices(rocketChoices, choice.rocket);
 watchFavoriteChoices(favWhoChoices, favoriteDims.who);
 watchFavoriteChoices(favWhereChoices, favoriteDims.where);
 watchFavoriteChoices(favRocketChoices, favoriteDims.rocket);
+
+favoritesSearch.addEventListener("input", applyFavoritesSearch);
+settingsSearch.addEventListener("input", applySettingsSearch);
 
 function canScroll(element, deltaY) {
   const overflow = getComputedStyle(element).overflowY;
