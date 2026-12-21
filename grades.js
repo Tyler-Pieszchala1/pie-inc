@@ -79,6 +79,7 @@
   let undoHistory = [];
   let loadedFromRealSave = false;
   let blockDefaultOverwrite = false;
+  const deletedCourseIds = new Set();
 
   function uid() {
     return `g-${Math.random().toString(36).slice(2, 9)}`;
@@ -552,22 +553,54 @@
     return state.courses.find((c) => c.id === state.activeCourseId) || state.courses[0];
   }
 
+  function mergeSavedCourses() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    } catch (error) {
+      return false;
+    }
+    const courses = savedCourseList(saved);
+    if (!courses) return false;
+    let changed = false;
+    if (!Array.isArray(state.folders)) state.folders = [];
+    normalizeFolders(saved.folders).forEach((folder) => {
+      if (state.folders.some((entry) => entry.id === folder.id)) return;
+      state.folders.push(folder);
+      changed = true;
+    });
+    const folderIds = new Set(state.folders.map((folder) => folder.id));
+    courses.forEach((partial) => {
+      const id = partial?.id ? String(partial.id) : "";
+      if (!id || deletedCourseIds.has(id)) return;
+      if (state.courses.some((course) => course.id === id)) return;
+      const course = makeCourse(partial);
+      if (!course.folderId || !folderIds.has(course.folderId)) course.folderId = null;
+      state.courses.push(course);
+      changed = true;
+    });
+    return changed;
+  }
+
   function save() {
     try {
       const existing = localStorage.getItem(STORAGE_KEY);
       if (existing && !loadedFromRealSave) {
         try {
-          if (savedCourseList(JSON.parse(existing))) return;
+          if (savedCourseList(JSON.parse(existing))) return false;
         } catch (error) {
-          return;
+          return false;
         }
       }
-      if (blockDefaultOverwrite && existing) return;
+      if (blockDefaultOverwrite && existing) return false;
+      const merged = mergeSavedCourses();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       loadedFromRealSave = true;
       blockDefaultOverwrite = false;
+      return merged;
     } catch (error) {
       // The page still works for this visit if storage is blocked.
+      return false;
     }
   }
 
@@ -766,6 +799,7 @@
       const folders = normalizeFolders(state.folders);
       const folderIds = new Set(folders.map((folder) => folder.id));
       const course = makeCourse(cloneJson(entry.course));
+      deletedCourseIds.delete(course.id);
       if (!course.folderId || !folderIds.has(course.folderId)) course.folderId = null;
       const at = Math.max(0, Math.min(entry.index, state.courses.length));
       state.courses.splice(at, 0, course);
@@ -2379,7 +2413,10 @@
     renderScorePanels();
     compute();
     syncUndoControl();
-    save();
+    if (save()) {
+      renderCourses();
+      renderFolderBoard();
+    }
   }
 
   courseSelect.addEventListener("change", () => {
@@ -2432,6 +2469,7 @@
         course: cloneJson(course),
       }),
       () => {
+        deletedCourseIds.add(courseId);
         state.courses = state.courses.filter((entry) => entry.id !== courseId);
         if (!state.courses.some((entry) => entry.id === state.activeCourseId)) {
           state.activeCourseId = state.courses[0].id;
@@ -2604,6 +2642,15 @@
       })
     );
     closeExportDialog();
+  });
+
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORAGE_KEY) return;
+    if (mergeSavedCourses()) paint();
+  });
+
+  window.addEventListener("focus", () => {
+    if (mergeSavedCourses()) paint();
   });
 
   paint();
