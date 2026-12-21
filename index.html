@@ -121,9 +121,9 @@
             </div>
             <label class="list-search">
               <span class="visually-hidden">Search favorites lists</span>
-              <input id="favorites-search" type="search" placeholder="Search companies, rockets, and places" autocomplete="off" spellcheck="false">
+              <input id="favorites-search" type="search" placeholder="Search companies, rockets, places, and missions" autocomplete="off" spellcheck="false">
             </label>
-            <p class="list-search-empty" id="favorites-search-empty" hidden>No companies, rockets, or places match.</p>
+            <p class="list-search-empty" id="favorites-search-empty" hidden>No companies, rockets, places, or missions match.</p>
             <div class="settings-grid" id="favorites-grid">
               <section>
                 <h2>Filter</h2>
@@ -142,6 +142,10 @@
               <section>
                 <h2>Rocket</h2>
                 <div class="choices" id="fav-rocket-choices"></div>
+              </section>
+              <section id="fav-mission-section" hidden>
+                <h2>Mission</h2>
+                <div class="choices" id="fav-mission-choices"></div>
               </section>
             </div>
           </div>

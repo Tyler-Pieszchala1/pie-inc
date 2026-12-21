@@ -80,6 +80,8 @@ const favoritesOnlyBtn = document.querySelector("#favorites-only");
 const favWhoChoices = document.querySelector("#fav-who-choices");
 const favWhereChoices = document.querySelector("#fav-where-choices");
 const favRocketChoices = document.querySelector("#fav-rocket-choices");
+const favMissionChoices = document.querySelector("#fav-mission-choices");
+const favMissionSection = document.querySelector("#fav-mission-section");
 const favoritesSearch = document.querySelector("#favorites-search");
 const favoritesSearchEmpty = document.querySelector("#favorites-search-empty");
 const settingsSearch = document.querySelector("#settings-search");
@@ -100,6 +102,10 @@ let choice = { when: "all", who: new Set(), where: new Set(), rocket: new Set() 
 let audience = "plain";
 let favoriteDims = { who: new Set(), where: new Set(), rocket: new Set() };
 let favoriteLaunches = new Set();
+let favoriteExtras = { who: [], where: [], rocket: [], missions: [] };
+let catalogHits = { who: [], where: [], rocket: [], missions: [] };
+let catalogSearchTimer = 0;
+let catalogSearchSeq = 0;
 let favoritesOnly = false;
 
 try {
@@ -1666,6 +1672,7 @@ const whereGroups = [
 ];
 
 const rocketGroups = [
+  [/super heavy/i, "superheavy", "Super Heavy"],
   [/starship/i, "starship", "Starship"],
   [/falcon heavy/i, "falconheavy", "Falcon Heavy"],
   [/falcon/i, "falcon", "Falcon 9"],
@@ -1747,9 +1754,24 @@ function asIdSet(value) {
   return new Set(Array.isArray(value) ? value.filter((id) => typeof id === "string" && id) : []);
 }
 
+function asExtraList(value) {
+  const rows = [];
+  const seen = new Set();
+  for (const item of Array.isArray(value) ? value : []) {
+    if (!item || typeof item !== "object") continue;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const label = typeof item.label === "string" ? item.label.trim() : "";
+    if (!id || !label || seen.has(id)) continue;
+    seen.add(id);
+    rows.push({ id, label });
+  }
+  return rows;
+}
+
 function readFavorites() {
   favoriteDims = { who: new Set(), where: new Set(), rocket: new Set() };
   favoriteLaunches = new Set();
+  favoriteExtras = { who: [], where: [], rocket: [], missions: [] };
   favoritesOnly = false;
   try {
     const saved = JSON.parse(localStorage.getItem(FAVORITES_KEY) || "null");
@@ -1762,11 +1784,18 @@ function readFavorites() {
         rocket: asIdSet(saved.rocket)
       };
       favoriteLaunches = asIdSet(saved.launches);
+      favoriteExtras = {
+        who: asExtraList(saved.extras && saved.extras.who),
+        where: asExtraList(saved.extras && saved.extras.where),
+        rocket: asExtraList(saved.extras && saved.extras.rocket),
+        missions: asExtraList(saved.extras && saved.extras.missions)
+      };
       favoritesOnly = Boolean(saved.only);
     }
   } catch (error) {
     favoriteDims = { who: new Set(), where: new Set(), rocket: new Set() };
     favoriteLaunches = new Set();
+    favoriteExtras = { who: [], where: [], rocket: [], missions: [] };
   }
   try {
     if (localStorage.getItem(FAVORITES_ONLY_KEY) === "1") favoritesOnly = true;
@@ -1782,7 +1811,8 @@ function saveFavoritesState() {
       who: [...favoriteDims.who],
       where: [...favoriteDims.where],
       rocket: [...favoriteDims.rocket],
-      launches: [...favoriteLaunches]
+      launches: [...favoriteLaunches],
+      extras: favoriteExtras
     }));
     localStorage.removeItem(FAVORITES_ONLY_KEY);
   } catch (error) {
@@ -1802,12 +1832,23 @@ function isLaunchMarked(launch) {
   return Boolean(launch && launch.id && favoriteLaunches.has(launch.id));
 }
 
+function extraRocketMatches(launch) {
+  const blob = `${launch.rocketFamily || ""} ${launch.rocket || ""} ${launch.name || ""}`.toLowerCase();
+  for (const extra of favoriteExtras.rocket) {
+    if (!favoriteDims.rocket.has(extra.id)) continue;
+    if (extra.id === "superheavy" && /starship|super heavy/.test(blob)) return true;
+    if (extra.label && blob.includes(extra.label.toLowerCase())) return true;
+  }
+  return false;
+}
+
 function matchesFavoriteDims(launch) {
   if (!launch) return false;
   if (isLaunchMarked(launch)) return true;
   if (favoriteDims.who.size && whoOf(launch).some((item) => favoriteDims.who.has(item.id))) return true;
   if (favoriteDims.where.size && favoriteDims.where.has(whereOf(launch).id)) return true;
   if (favoriteDims.rocket.size && favoriteDims.rocket.has(rocketOf(launch).id)) return true;
+  if (favoriteDims.rocket.size && extraRocketMatches(launch)) return true;
   return false;
 }
 
@@ -1872,6 +1913,7 @@ function clearFavoritePicks() {
   favoriteDims.where.clear();
   favoriteDims.rocket.clear();
   favoriteLaunches.clear();
+  favoriteExtras = { who: [], where: [], rocket: [], missions: [] };
   favoritesOnly = false;
   favoritesRoot.querySelectorAll(".choice input").forEach((input) => {
     input.checked = false;
@@ -1954,12 +1996,165 @@ function fillChoices(container, items, selected) {
     const name = document.createElement("span");
     name.textContent = item.label;
     const count = document.createElement("small");
-    count.textContent = String(item.count);
+    count.textContent = item.catalog ? "catalog" : String(item.count);
     label.append(input, name, count);
     container.appendChild(label);
   });
   selected.clear();
   keep.forEach((id) => selected.add(id));
+}
+
+function mergeChoiceItems(base, extras, hits) {
+  const map = new Map();
+  for (const item of base || []) {
+    map.set(item.id, { id: item.id, label: item.label, count: item.count || 0, catalog: false });
+  }
+  for (const item of extras || []) {
+    if (!map.has(item.id)) map.set(item.id, { id: item.id, label: item.label, count: 0, catalog: true });
+  }
+  for (const item of hits || []) {
+    if (!map.has(item.id)) map.set(item.id, { id: item.id, label: item.label, count: 0, catalog: true });
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
+function rememberFavoriteExtra(kind, id, label, on) {
+  if (!favoriteExtras[kind]) return;
+  favoriteExtras[kind] = favoriteExtras[kind].filter((item) => item.id !== id);
+  if (on && id && label) favoriteExtras[kind].push({ id, label });
+}
+
+function rocketCatalogItem(name) {
+  const label = String(name || "").trim();
+  if (!label) return null;
+  const grouped = namedGroup(rocketGroups, label);
+  if (grouped) return grouped;
+  return { id: slug(label), label };
+}
+
+function whoCatalogItem(name) {
+  const label = String(name || "").trim();
+  if (!label) return null;
+  return namedGroup(whoGroups, label) || { id: slug(label), label };
+}
+
+function whereCatalogItem(name) {
+  const label = String(name || "").trim();
+  if (!label) return null;
+  const grouped = namedGroup(whereGroups, label);
+  if (grouped) return grouped;
+  return { id: slug(label.split(",")[0]), label: label.split(",")[0] };
+}
+
+function aliasCatalogHits(query) {
+  const hits = { who: [], where: [], rocket: [], missions: [] };
+  if (/super\s*heavy/.test(query)) {
+    hits.rocket.push({ id: "superheavy", label: "Super Heavy" });
+  }
+  return hits;
+}
+
+function uniqueHits(items) {
+  const seen = new Set();
+  const rows = [];
+  for (const item of items || []) {
+    if (!item || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    rows.push(item);
+  }
+  return rows;
+}
+
+async function searchFavoriteCatalog(query) {
+  const encoded = encodeURIComponent(query);
+  const [rockets, agencies, places, missions] = await Promise.allSettled([
+    fetchLaunchLibraryJson(`https://ll.thespacedevs.com/2.2.0/config/launcher/?search=${encoded}&limit=12&mode=list`),
+    fetchLaunchLibraryJson(`https://ll.thespacedevs.com/2.2.0/agencies/?search=${encoded}&limit=8&mode=list`),
+    fetchLaunchLibraryJson(`https://ll.thespacedevs.com/2.2.0/location/?search=${encoded}&limit=8&mode=list`),
+    fetchLaunchLibraryJson(`https://ll.thespacedevs.com/2.2.0/launch/?search=${encoded}&limit=8&mode=list`)
+  ]);
+  const hits = aliasCatalogHits(query);
+  if (rockets.status === "fulfilled") {
+    for (const row of rockets.value.results || []) {
+      const item = rocketCatalogItem(row.full_name || row.name);
+      if (item) hits.rocket.push(item);
+    }
+  }
+  if (agencies.status === "fulfilled") {
+    for (const row of agencies.value.results || []) {
+      const item = whoCatalogItem(row.name);
+      if (item) hits.who.push(item);
+    }
+  }
+  if (places.status === "fulfilled") {
+    for (const row of places.value.results || []) {
+      const item = whereCatalogItem(row.name);
+      if (item) hits.where.push(item);
+    }
+  }
+  if (missions.status === "fulfilled") {
+    for (const row of missions.value.results || []) {
+      const id = String(row.id || "").trim();
+      const label = String(row.name || "").trim();
+      if (id && label) hits.missions.push({ id, label });
+    }
+  }
+  return {
+    who: uniqueHits(hits.who),
+    where: uniqueHits(hits.where),
+    rocket: uniqueHits(hits.rocket),
+    missions: uniqueHits(hits.missions)
+  };
+}
+
+function scheduleCatalogSearch() {
+  const query = listSearchQuery(favoritesSearch);
+  if (catalogSearchTimer) window.clearTimeout(catalogSearchTimer);
+  if (query.length < 2) {
+    catalogHits = { who: [], where: [], rocket: [], missions: [] };
+    if (launches.length) buildFavorites();
+    return;
+  }
+  catalogHits = {
+    ...catalogHits,
+    rocket: uniqueHits([...(aliasCatalogHits(query).rocket || []), ...(catalogHits.rocket || [])])
+  };
+  if (launches.length) buildFavorites();
+  catalogSearchTimer = window.setTimeout(async () => {
+    catalogSearchTimer = 0;
+    const seq = ++catalogSearchSeq;
+    try {
+      const hits = await searchFavoriteCatalog(query);
+      if (seq !== catalogSearchSeq) return;
+      if (listSearchQuery(favoritesSearch) !== query) return;
+      catalogHits = hits;
+      buildFavorites();
+    } catch (problem) {
+      if (seq !== catalogSearchSeq) return;
+      catalogHits = aliasCatalogHits(query);
+      buildFavorites();
+    }
+  }, 280);
+}
+
+function fillMissionChoices(items) {
+  favMissionChoices.replaceChildren();
+  items.forEach((item) => {
+    const label = document.createElement("label");
+    label.className = "choice";
+    label.dataset.label = item.label;
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = item.id;
+    input.checked = favoriteLaunches.has(item.id);
+    const name = document.createElement("span");
+    name.textContent = item.label;
+    const count = document.createElement("small");
+    count.textContent = "catalog";
+    label.append(input, name, count);
+    favMissionChoices.appendChild(label);
+  });
+  favMissionSection.hidden = items.length === 0;
 }
 
 function listSearchQuery(input) {
@@ -1987,10 +2182,14 @@ function filterPanelLists(containers, query, emptyNote) {
 
 function applyFavoritesSearch() {
   filterPanelLists(
-    [favWhoChoices, favWhereChoices, favRocketChoices],
+    [favWhoChoices, favWhereChoices, favRocketChoices, favMissionChoices],
     listSearchQuery(favoritesSearch),
     favoritesSearchEmpty
   );
+  if (!favMissionChoices.querySelectorAll(".choice").length) favMissionSection.hidden = true;
+  else if ([...favMissionChoices.querySelectorAll(".choice")].some((label) => !label.hidden)) {
+    favMissionSection.hidden = false;
+  }
 }
 
 function applySettingsSearch() {
@@ -2002,9 +2201,24 @@ function applySettingsSearch() {
 }
 
 function buildFavorites() {
-  fillChoices(favWhoChoices, tally((launch) => whoOf(launch)), favoriteDims.who);
-  fillChoices(favWhereChoices, tally((launch) => [whereOf(launch)]), favoriteDims.where);
-  fillChoices(favRocketChoices, tally((launch) => [rocketOf(launch)]), favoriteDims.rocket);
+  const query = listSearchQuery(favoritesSearch);
+  const hits = query.length >= 2 ? catalogHits : { who: [], where: [], rocket: [], missions: [] };
+  fillChoices(
+    favWhoChoices,
+    mergeChoiceItems(tally((launch) => whoOf(launch)), favoriteExtras.who, hits.who),
+    favoriteDims.who
+  );
+  fillChoices(
+    favWhereChoices,
+    mergeChoiceItems(tally((launch) => [whereOf(launch)]), favoriteExtras.where, hits.where),
+    favoriteDims.where
+  );
+  fillChoices(
+    favRocketChoices,
+    mergeChoiceItems(tally((launch) => [rocketOf(launch)]), favoriteExtras.rocket, hits.rocket),
+    favoriteDims.rocket
+  );
+  fillMissionChoices(mergeChoiceItems([], favoriteExtras.missions, hits.missions));
   applyFavoritesSearch();
   updateFavoritesButton();
 }
@@ -2285,10 +2499,15 @@ function watchChoices(container, selected) {
   });
 }
 
-function watchFavoriteChoices(container, selected) {
-  container.addEventListener("change", () => {
+function watchFavoriteChoices(container, selected, extraKind) {
+  container.addEventListener("change", (event) => {
     selected.clear();
     container.querySelectorAll("input:checked").forEach((input) => selected.add(input.value));
+    const input = event.target.closest("input");
+    if (input && extraKind) {
+      const label = input.closest(".choice");
+      rememberFavoriteExtra(extraKind, input.value, (label && label.dataset.label) || "", input.checked);
+    }
     saveFavoritesState();
     updateFavoritesButton();
     if (favoritesOnly) render();
@@ -2298,11 +2517,25 @@ function watchFavoriteChoices(container, selected) {
 watchChoices(whoChoices, choice.who);
 watchChoices(whereChoices, choice.where);
 watchChoices(rocketChoices, choice.rocket);
-watchFavoriteChoices(favWhoChoices, favoriteDims.who);
-watchFavoriteChoices(favWhereChoices, favoriteDims.where);
-watchFavoriteChoices(favRocketChoices, favoriteDims.rocket);
+watchFavoriteChoices(favWhoChoices, favoriteDims.who, "who");
+watchFavoriteChoices(favWhereChoices, favoriteDims.where, "where");
+watchFavoriteChoices(favRocketChoices, favoriteDims.rocket, "rocket");
+favMissionChoices.addEventListener("change", (event) => {
+  const input = event.target.closest("input");
+  if (!input) return;
+  if (input.checked) favoriteLaunches.add(input.value);
+  else favoriteLaunches.delete(input.value);
+  const label = input.closest(".choice");
+  rememberFavoriteExtra("missions", input.value, (label && label.dataset.label) || "", input.checked);
+  saveFavoritesState();
+  updateFavoritesButton();
+  if (favoritesOnly) render();
+});
 
-favoritesSearch.addEventListener("input", applyFavoritesSearch);
+favoritesSearch.addEventListener("input", () => {
+  applyFavoritesSearch();
+  scheduleCatalogSearch();
+});
 settingsSearch.addEventListener("input", applySettingsSearch);
 
 function canScroll(element, deltaY) {
