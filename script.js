@@ -1162,7 +1162,7 @@ function agenciesFact(launch) {
 }
 
 function orbitFact(name) {
-  const orbit = isPlain() ? usableOrbit(name) : name;
+  const orbit = usableOrbit(name);
   if (!orbit) return "";
   if (!isPlain()) return orbit;
   return orbitGuide(orbit)?.fact || orbit;
