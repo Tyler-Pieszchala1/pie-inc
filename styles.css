@@ -147,7 +147,8 @@ g.pie-edge { pointer-events: none; }
 .row .fav { padding: 0.32rem 0.65rem; font-size: 0.72rem; }
 .detail-top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; }
 #favorites-open[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-#favorites-grid section:first-child { grid-column: 1 / -1; }
+#favorites-grid section:first-child,
+#fav-mission-section { grid-column: 1 / -1; }
 .pill { display: inline-block; width: fit-content; margin: 0px; padding: 0.28rem 0.68rem; border: 1px solid color-mix(in srgb, var(--amber) 42%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--amber) 14%, transparent); color: var(--amber); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .pill.go { border-color: color-mix(in srgb, var(--go) 48%, var(--line)); background: color-mix(in srgb, var(--go) 16%, transparent); color: var(--go); }
 .pill.hold { border-color: color-mix(in srgb, var(--hold) 48%, var(--line)); background: color-mix(in srgb, var(--hold) 14%, transparent); color: var(--hold); }
