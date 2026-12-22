@@ -2667,6 +2667,16 @@ themeBar.addEventListener("click", (event) => {
   setTheme(button.dataset.themeChoice);
 });
 
+themeBar.addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+  const buttons = Array.from(themeBar.querySelectorAll("[data-theme-choice]"));
+  if (!buttons.length) return;
+  event.preventDefault();
+  const next = event.key === "ArrowLeft" || event.key === "Home" ? buttons[0] : buttons[buttons.length - 1];
+  setTheme(next.dataset.themeChoice);
+  next.focus();
+});
+
 setTheme(theme);
 
 readChoice();
@@ -3500,16 +3510,39 @@ function roomTitle(room) {
   return "Pie Inc.";
 }
 
-function showRoom(room) {
+function roomFromHash() {
+  const hash = (location.hash || "").replace(/^#/, "");
+  return hash === "rockets" || hash === "grades" ? hash : "home";
+}
+
+function roomUrl(room) {
+  return room === "home" ? `${location.pathname}${location.search}` : `${location.pathname}${location.search}#${room}`;
+}
+
+function showRoom(room, options) {
   const next = room === "rockets" || room === "grades" ? room : "home";
+  const fromHistory = Boolean(options && options.fromHistory);
   document.documentElement.dataset.room = next;
   brandName.textContent = roomTitle(next);
   document.title = roomTitle(next);
+  if (!fromHistory) {
+    const state = { room: next };
+    if (next === "home") history.replaceState(state, "", roomUrl("home"));
+    else history.pushState(state, "", roomUrl(next));
+  }
   if (next === "rockets" && !roomStarted) {
     roomStarted = true;
     load();
   } else if (next === "rockets" && !missionNow.hidden) {
     placeMission(missionNow);
+  }
+  if (next === "home") {
+    const slice = document.documentElement.dataset.lastSlice === "grades" ? sliceGrades : sliceRockets;
+    if (options && options.restoreFocus && slice) slice.focus();
+  } else {
+    document.documentElement.dataset.lastSlice = next;
+    const brand = document.querySelector("#brand");
+    if (brand) brand.focus();
   }
 }
 
@@ -3557,8 +3590,12 @@ function bindSlice(el, room, kind) {
   });
   el.addEventListener("pointerleave", () => showSliceNote(""));
   el.addEventListener("focus", () => {
-    const box = el.getBoundingClientRect();
-    showSliceNote(kind, { clientX: box.left + box.width * 0.7, clientY: box.top + box.height * 0.35 });
+    const pie = document.querySelector(".pie-svg");
+    const box = (pie || el).getBoundingClientRect();
+    const point = kind === "grades"
+      ? { clientX: box.left + box.width * 0.78, clientY: box.top + box.height * 0.48 }
+      : { clientX: box.left + box.width * 0.68, clientY: box.top + box.height * 0.22 };
+    showSliceNote(kind, point);
   });
   el.addEventListener("blur", () => showSliceNote(""));
   el.addEventListener("click", () => showRoom(room));
@@ -3572,10 +3609,16 @@ function bindSlice(el, room, kind) {
 bindSlice(sliceRockets, "rockets", "rockets");
 bindSlice(sliceGrades, "grades", "grades");
 document.querySelector("#brand").addEventListener("click", () => {
-  if (document.documentElement.dataset.room !== "home") showRoom("home");
+  if (document.documentElement.dataset.room !== "home") showRoom("home", { restoreFocus: true });
 });
 
-// Always open on Home; slice choice is in-memory for this visit only.
+window.addEventListener("popstate", () => {
+  showRoom(roomFromHash(), { fromHistory: true, restoreFocus: true });
+});
+
+const startRoom = roomFromHash();
+history.replaceState({ room: startRoom }, "", roomUrl(startRoom));
 roomStarted = true;
+showRoom(startRoom, { fromHistory: true });
 load();
 setInterval(tick, 1000);

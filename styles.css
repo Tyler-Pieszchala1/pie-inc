@@ -6,18 +6,25 @@ html { background: var(--bg); --shell-banner-offset: 4.65rem; }
 body { margin: 0px; min-height: 100vh; background: radial-gradient(ellipse at top, var(--glow) 0%, var(--bg) 46%); color: var(--ink); font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif; line-height: 1.45; }
 a { color: inherit; }
 .top, main, footer, .home { width: min(980px, 100% - 2.5rem); margin-inline: auto; }
-html[data-room="home"] #tracker, html[data-room="home"] #grades, html[data-room="home"] footer { display: none; }
+/* Default hide rooms so a no-JS visit does not stack Rockets and Grades under the pie. */
+#tracker, #grades, #launch-footer { display: none; }
+html[data-room="home"] #home { display: flex; }
 html[data-room="rockets"] #home, html[data-room="rockets"] #grades { display: none; }
+html[data-room="rockets"] #tracker, html[data-room="rockets"] #launch-footer { display: block; }
 html[data-room="grades"] #home, html[data-room="grades"] #tracker, html[data-room="grades"] #launch-footer { display: none; }
+html[data-room="grades"] #grades { display: block; }
 html[data-room="home"] #status-line, html[data-room="grades"] #status-line { visibility: hidden; }
+html:not([data-room]) #status-line { visibility: hidden; }
 .top { position: sticky; top: 0; z-index: 9; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.4rem 0 0.75rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+.noscript-note { width: min(980px, 100% - 2.5rem); margin: 0.85rem auto 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.9rem; }
 .brand { display: flex; align-items: center; gap: 0.65rem; border: 0px; padding: 0px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .brand-mark { width: 1.7rem; height: auto; display: block; }
 .brand-mark .pie-letter { fill: var(--mark); }
 .brand-mark .pie-crust { fill: var(--gold); }
 .brand-mark .pie-slice { fill: var(--hold); }
-.top-side { display: flex; align-items: center; gap: 0.85rem; }
+.top-side { display: flex; align-items: center; gap: 0.85rem; min-width: 0; }
 .theme { display: flex; align-items: center; padding: 0.18rem; border: 1px solid var(--line); border-radius: 999px; }
+.status { white-space: nowrap; }
 .mark, .status, .eyebrow, .pill, .meta, .when, .count small, .later h2, .row time, .row .until, footer, .watch, .loading, .error { font-family: "Avenir Next", "Segoe UI", sans-serif; }
 .mark { margin: 0px; letter-spacing: 0.12em; text-transform: uppercase; font-size: 0.78rem; font-weight: 600; }
 .status, .loading, .error { margin: 0px; color: var(--muted); font-size: 0.85rem; }
@@ -63,8 +70,14 @@ g.pie-edge { pointer-events: none; }
 }
 #slice-hit:focus-visible,
 #slice-grades-hit:focus-visible {
-  outline: 2px solid var(--crust-edge);
-  outline-offset: 4px;
+  outline: none;
+}
+/* Focus ring rides with the lifted slice; hit copies stay unstroked. */
+.pie-svg:has(#slice-hit:focus-visible) #slice-rockets .pie-ready,
+.pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades .pie-ready {
+  stroke: var(--on-hold);
+  stroke-width: 2.75;
+  stroke-linejoin: round;
 }
 .brand:focus-visible,
 .theme button:focus-visible {
@@ -117,6 +130,12 @@ g.pie-edge { pointer-events: none; }
   will-change: left, top, opacity;
 }
 .home-tip.is-on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  #slice-tan, #slice-rockets, #slice-grades-tan, #slice-grades {
+    transition: none;
+  }
+  .home-tip { transition: none; }
+}
 .hero { display: grid; grid-template-columns: 1fr; gap: 1.4rem; padding: 0.35rem 0px 0.5rem; cursor: pointer; }
 .hero-top { display: grid; grid-template-columns: minmax(0px, 1fr); gap: 1.4rem; align-items: stretch; }
 .hero-top:has(#shot:not([hidden])) { grid-template-columns: minmax(0px, 1.05fr) minmax(16rem, 0.95fr); }
@@ -245,6 +264,9 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .toolbar > .toolbar-end { justify-self: end; }
 }
 @media (max-width: 760px) {
+  .top { gap: 0.55rem; }
+  .top-side { gap: 0.45rem; }
+  .status { font-size: 0.78rem; }
   .tip { max-width: calc(-2.5rem + 100vw); }
   .toolbar > .audience { margin-bottom: 2.4rem; }
   .toolbar-end > .settings, .settings { position: static; }
