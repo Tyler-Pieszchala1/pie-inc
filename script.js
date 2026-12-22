@@ -48,6 +48,7 @@ const detailFlight = document.querySelector("#detail-flight");
 const detailLanding = document.querySelector("#detail-landing");
 const detailWatchNote = document.querySelector("#detail-watch-note");
 const detailWatch = document.querySelector("#detail-watch");
+const detailYoutube = document.querySelector("#detail-youtube");
 const detailInfo = document.querySelector("#detail-info");
 const detailRocketName = document.querySelector("#detail-rocket-name");
 const detailRocketDesc = document.querySelector("#detail-rocket-desc");
@@ -1116,23 +1117,6 @@ function boosterTag(booster) {
   return [serial, flights ? `flight ${flights}` : ""].filter(Boolean).join(" · ");
 }
 
-function precisionFact(launch) {
-  const labels = {
-    SEC: "Second",
-    MIN: "Minute",
-    HR: "Hour",
-    DAY: "Day",
-    M: "Month",
-    Q1: "First quarter",
-    Q2: "Second quarter",
-    Q3: "Third quarter",
-    Q4: "Fourth quarter",
-    Y: "Year"
-  };
-  const key = String(launch.precision || "").toUpperCase();
-  return labels[key] || key;
-}
-
 function stampFact(iso) {
   if (!iso) return "";
   const date = new Date(iso);
@@ -1355,9 +1339,7 @@ function fillDetail(launch) {
   fillWhen(detailWhen, launch);
   fillSlipNote(detailSlipNote, launch);
   fillFacts(detailSchedule, [
-    ["Time precision", precisionFact(launch)],
     ["Window", timeIsExact(launch) ? "" : windowFact(launch)],
-    ["Status detail", launch.statusDetail],
     ["Webcast", launch.live ? "Live" : ""]
   ]);
   const outcome = outcomeOf(launch);
@@ -1440,8 +1422,11 @@ function fillDetail(launch) {
   ]);
 
   setLink(detailWatch, launch.watch, outcome === "upcoming" || outcome === "inflight" || outcome === "unconfirmed" ? "Watch the livestream" : "Watch the recording");
+  const youtubeUrl = safeHttpsUrl(launch.youtube);
+  const watchUrl = safeHttpsUrl(launch.watch);
+  setLink(detailYoutube, youtubeUrl && youtubeUrl !== watchUrl ? youtubeUrl : "", "YouTube");
   setLink(detailInfo, launch.info, "Official page");
-  setLink(detailRocketLink, rocket.info, "Rocket page");
+  setLink(detailRocketLink, rocket.info, "Rocket website");
 
   if (!detail.open) {
     lockPage();
@@ -2947,6 +2932,43 @@ function firstLink(items) {
   return "";
 }
 
+function isYoutube(url) {
+  const text = String(url || "").toLowerCase();
+  return text.includes("youtube.com/") || text.includes("youtu.be/");
+}
+
+function videoKind(item) {
+  const kind = (item && item.type) || {};
+  if (kind && typeof kind === "object") return String(kind.name || "").trim().toLowerCase();
+  return String(kind || "").trim().toLowerCase();
+}
+
+function pickWebcast(items) {
+  let official = "";
+  let fallback = "";
+  for (const item of items || []) {
+    if (!item || typeof item !== "object") continue;
+    const url = httpsUrl(item.url);
+    if (!url) continue;
+    if (!fallback) fallback = url;
+    if (!official && videoKind(item) === "official webcast") official = url;
+  }
+  return official || fallback;
+}
+
+function pickYoutube(items) {
+  let official = "";
+  let fallback = "";
+  for (const item of items || []) {
+    if (!item || typeof item !== "object") continue;
+    const url = httpsUrl(item.url);
+    if (!url || !isYoutube(url)) continue;
+    if (!fallback) fallback = url;
+    if (!official && videoKind(item) === "official webcast") official = url;
+  }
+  return official || fallback;
+}
+
 function nameList(items) {
   const names = [];
   for (const item of items || []) {
@@ -3051,7 +3073,8 @@ function slimLaunch(launch) {
     description: mission.description || "",
     orbit,
     image: httpsUrl(launch.image),
-    watch: firstLink(launch.vidURLs),
+    watch: pickWebcast(launch.vidURLs),
+    youtube: pickYoutube(launch.vidURLs),
     info: firstLink(launch.infoURLs),
     rocketInfo: slimRocket(rocket),
     booster: slimBooster(rocketBlock),

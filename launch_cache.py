@@ -23,8 +23,10 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent
 LAUNCHES_JSON = ROOT / "launches.json"
-UPCOMING_API = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=normal"
-PREVIOUS_API = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode=normal"
+# mode=detailed includes vidURLs, infoURLs, and rocket info_url / wiki_url.
+# mode=normal omits those keys, so the saved list would never have watch links.
+UPCOMING_API = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=detailed"
+PREVIOUS_API = "https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=30&mode=detailed"
 USER_AGENT = "pie-inc-launch-cache"
 # Full list cadence vs faster status refresh inside T-20 / in flight.
 FULL_REFRESH_SECONDS = 20 * 60
@@ -68,6 +70,51 @@ def first_link(items):
         if url:
             return url
     return ""
+
+
+def is_youtube(url):
+    text = (url or "").lower()
+    return "youtube.com/" in text or "youtu.be/" in text
+
+
+def video_kind(item):
+    kind = (item or {}).get("type") or {}
+    if isinstance(kind, dict):
+        return (kind.get("name") or "").strip().lower()
+    return str(kind).strip().lower()
+
+
+def pick_webcast(items):
+    """Prefer an official webcast, then any other video link."""
+    official = ""
+    fallback = ""
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        url = https_url(item.get("url"))
+        if not url:
+            continue
+        if not fallback:
+            fallback = url
+        if not official and video_kind(item) == "official webcast":
+            official = url
+    return official or fallback
+
+
+def pick_youtube(items):
+    official = ""
+    fallback = ""
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        url = https_url(item.get("url"))
+        if not url or not is_youtube(url):
+            continue
+        if not fallback:
+            fallback = url
+        if not official and video_kind(item) == "official webcast":
+            official = url
+    return official or fallback
 
 
 def name_list(items):
@@ -180,7 +227,8 @@ def slim(launch):
         "description": mission.get("description") or "",
         "orbit": orbit,
         "image": https_url(launch.get("image")),
-        "watch": first_link(launch.get("vidURLs")),
+        "watch": pick_webcast(launch.get("vidURLs")),
+        "youtube": pick_youtube(launch.get("vidURLs")),
         "info": first_link(launch.get("infoURLs")),
         "rocketInfo": slim_rocket(rocket),
         "booster": slim_booster(rocket_block),
@@ -347,4 +395,14 @@ def should_refresh_hybrid(path=None, full_every_seconds=FULL_REFRESH_SECONDS):
 
 def refresh_launches_file(path=None):
     payload = build_payload()
+    launches = payload.get("launches") or []
+    if not launches:
+        raise RuntimeError("refusing to write an empty launch list")
+    existing = read_launches_file(path)
+    previous = (existing or {}).get("launches") or []
+    # A thin pull must not replace a healthy saved list.
+    if len(previous) >= 10 and len(launches) < max(10, len(previous) // 2):
+        raise RuntimeError(
+            f"refusing to replace {len(previous)} saved launches with {len(launches)}"
+        )
     return write_launches_file(payload, path=path)
