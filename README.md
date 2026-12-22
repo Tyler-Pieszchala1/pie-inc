@@ -33,7 +33,7 @@ Live Rockets reads a shared `launches.json` refreshed from [Launch Library 2](ht
 - Every **5 minutes** while any launch is inside **T−20** or **In flight** (so scrubs/aborts land in the shared file sooner)
 - Open Rockets tabs re-read that shared file every **60 seconds** during those hot windows
 
-Browsers only call Launch Library directly if the shared file is missing. Locally, `python3 server.py` still serves `/api/launches` (60s cache while hot) and updates `launches.json` as it fetches.
+Browsers only call Launch Library directly if the shared file is missing. A saved list that loaded fine is shown without the busy banner, even when the scheduled refresh is later than 25 minutes. Locally, `python3 server.py` still serves `/api/launches` (60s cache while hot) and updates `launches.json` as it fetches.
 
 ```bash
 python3 refresh_launches.py

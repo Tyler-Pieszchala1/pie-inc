@@ -3254,8 +3254,9 @@ function sharedPayloadFromJson(data) {
   const payload = {
     launches: data.launches,
     pastError,
-    // Cron refreshes about every 20 minutes; keep the banner off inside that window.
-    stale: pastError || age >= SHARED_FRESH_MS,
+    // A loaded shared list is the current Pie Inc cache. Age alone is not a busy fallback.
+    // The scheduled refresh often lands later than 25 minutes, especially later in the day.
+    stale: pastError,
   };
   writeLaunchCache(payload);
   return payload;
@@ -3359,13 +3360,16 @@ async function load(attempt, quiet) {
         {
           launches: cached.launches,
           pastError: cached.pastError,
-          stale: cached.stale,
+          // An older session copy is still the saved list. Do not call it busy
+          // until the shared cache reload actually fails.
+          stale: Boolean(cached.pastError),
         },
         true,
         { skipRefresh: cached.stale }
       );
       // Fresh complete cache: show immediately and skip a network round-trip.
       // If pastError is set, cache is marked stale and we fall through to refetch.
+      // A session copy older than 90 seconds is shown, then the shared file is re-read.
       if (!cached.stale) return;
     }
   }
