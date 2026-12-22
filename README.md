@@ -35,14 +35,18 @@ Live Rockets reads a shared `launches.json` refreshed from [Launch Library 2](ht
 
 Browsers only call Launch Library directly if the shared file is missing. A saved list that loaded fine is shown without the busy banner, even when the scheduled refresh is later than 25 minutes. Locally, `python3 server.py` still serves `/api/launches` (60s cache while hot) and updates `launches.json` as it fetches.
 
+Favorites search reads a shared `catalog.json` of rockets, agencies, places, and missions. The scheduled refresh pages that file from Launch Library, a few calls at a time, and rebuilds it about once a day. The browser searches the saved file and does not call Launch Library for each search.
+
 ```bash
 python3 refresh_launches.py
 python3 refresh_launches.py --hybrid
+python3 refresh_catalog.py
+python3 refresh_catalog.py --if-stale
 ```
 
 ## Tech
 
 - HTML, CSS, and JavaScript for the page
-- Shared `launches.json` for the hosted static app
+- Shared `launches.json` and `catalog.json` for the hosted static app
 - A small Python server for local `/api/launches` and map proxying
 - [Launch Library 2](https://thespacedevs.com/) as the upstream source

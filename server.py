@@ -44,6 +44,7 @@ PAGE_TYPES = {
     "favicon.ico": "image/x-icon",
     "apple-touch-icon.png": "image/png",
     "launches.json": "application/json; charset=utf-8",
+    "catalog.json": "application/json; charset=utf-8",
 }
 ALLOWED_STATIC = frozenset(PAGE_TYPES)
 static_files = {}
@@ -312,14 +313,14 @@ class Handler(SimpleHTTPRequestHandler):
         if body is None:
             try:
                 body = read_page(name)
-                if name != "launches.json":
+                if name not in ("launches.json", "catalog.json"):
                     static_files[name] = body
             except OSError:
                 self.send_error(503, "The page file could not be read")
                 return
         self.send_response(200)
         self.send_header("Content-Type", PAGE_TYPES[name])
-        if name == "launches.json":
+        if name in ("launches.json", "catalog.json"):
             self.send_header("Cache-Control", "public, max-age=60")
         else:
             self.send_header("Cache-Control", "no-store")

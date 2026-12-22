@@ -25,14 +25,17 @@ jobs:
       - name: Refresh launches.json (hybrid)
         run: python3 refresh_launches.py --hybrid
 
+      - name: Refresh catalog.json when stale
+        run: python3 refresh_catalog.py --if-stale --max-calls 4
+
       - name: Commit if changed
         run: |
-          if git diff --quiet -- launches.json; then
-            echo "launches.json unchanged"
+          if git diff --quiet -- launches.json catalog.json; then
+            echo "launch cache unchanged"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add launches.json
+          git add launches.json catalog.json
           git commit -m "chore: refresh shared launch cache"
           git push

@@ -2285,35 +2285,93 @@ function uniqueHits(items) {
   return rows;
 }
 
+const SHARED_CATALOG_URL =
+  "https://raw.githubusercontent.com/Tyler-Pieszchala1/pie-inc/main/catalog.json";
+let favoriteCatalog = null;
+let favoriteCatalogLoad = null;
+
+function catalogFieldsMatch(query, fields) {
+  return fields.some((field) => String(field || "").toLowerCase().includes(query));
+}
+
+function rankedCatalogRows(rows, query, limit, fieldsFor) {
+  const starts = [];
+  const contains = [];
+  for (const row of rows || []) {
+    const fields = fieldsFor(row).map((field) => String(field || "").toLowerCase());
+    if (fields.some((field) => field.startsWith(query))) starts.push(row);
+    else if (fields.some((field) => field.includes(query))) contains.push(row);
+  }
+  return starts.concat(contains).slice(0, limit);
+}
+
+async function fetchFavoriteCatalog(url) {
+  const response = await fetch(url, { cache: "no-cache" });
+  if (!response.ok) {
+    const error = new Error("favorites catalog missing");
+    error.code = response.status;
+    throw error;
+  }
+  const data = await response.json();
+  if (!data || typeof data !== "object") {
+    throw new Error("favorites catalog incomplete");
+  }
+  data.rockets = Array.isArray(data.rockets) ? data.rockets : [];
+  data.agencies = Array.isArray(data.agencies) ? data.agencies : [];
+  data.locations = Array.isArray(data.locations) ? data.locations : [];
+  data.missions = Array.isArray(data.missions) ? data.missions : [];
+  return data;
+}
+
+async function loadFavoriteCatalog() {
+  if (favoriteCatalog) return favoriteCatalog;
+  if (favoriteCatalogLoad) return favoriteCatalogLoad;
+  favoriteCatalogLoad = (async () => {
+    // Hosted builds prefer the GitHub raw mirror, same as the launch list.
+    const urls = proxyMissing
+      ? [SHARED_CATALOG_URL, "/catalog.json"]
+      : ["/catalog.json", SHARED_CATALOG_URL];
+    let lastError = null;
+    for (const url of urls) {
+      try {
+        favoriteCatalog = await fetchFavoriteCatalog(url);
+        return favoriteCatalog;
+      } catch (problem) {
+        lastError = problem;
+      }
+    }
+    throw lastError || new Error("favorites catalog unavailable");
+  })();
+  try {
+    return await favoriteCatalogLoad;
+  } catch (problem) {
+    favoriteCatalogLoad = null;
+    throw problem;
+  }
+}
+
 async function searchFavoriteCatalog(query) {
-  const encoded = encodeURIComponent(query);
-  const [rockets, agencies, places, missions] = await Promise.allSettled([
-    fetchLaunchLibraryJson(`https://ll.thespacedevs.com/2.2.0/config/launcher/?search=${encoded}&limit=12&mode=list`),
-    fetchLaunchLibraryJson(`https://ll.thespacedevs.com/2.2.0/agencies/?search=${encoded}&limit=8&mode=list`),
-    fetchLaunchLibraryJson(`https://ll.thespacedevs.com/2.2.0/location/?search=${encoded}&limit=8&mode=list`),
-    fetchLaunchLibraryJson(`https://ll.thespacedevs.com/2.2.0/launch/?search=${encoded}&limit=8&mode=list`)
-  ]);
   const hits = aliasCatalogHits(query);
-  if (rockets.status === "fulfilled") {
-    for (const row of rockets.value.results || []) {
-      const item = rocketCatalogItem(row.full_name || row.name);
+  let catalog = null;
+  try {
+    catalog = await loadFavoriteCatalog();
+  } catch (problem) {
+    catalog = null;
+  }
+  if (catalog) {
+    for (const row of rankedCatalogRows(catalog.rockets, query, 12, (item) => [item.fullName, item.name, item.family])) {
+      const item = rocketCatalogItem(row.fullName || row.name);
       if (item) hits.rocket.push(item);
     }
-  }
-  if (agencies.status === "fulfilled") {
-    for (const row of agencies.value.results || []) {
+    for (const row of rankedCatalogRows(catalog.agencies, query, 8, (item) => [item.name, item.abbrev])) {
       const item = whoCatalogItem(row.name);
       if (item) hits.who.push(item);
     }
-  }
-  if (places.status === "fulfilled") {
-    for (const row of places.value.results || []) {
+    for (const row of rankedCatalogRows(catalog.locations, query, 8, (item) => [item.name])) {
       const item = whereCatalogItem(row.name);
       if (item) hits.where.push(item);
     }
-  }
-  if (missions.status === "fulfilled") {
-    for (const row of missions.value.results || []) {
+    for (const row of rankedCatalogRows(catalog.missions, query, 8, (item) => [item.name])) {
       const id = String(row.id || "").trim();
       const label = String(row.name || "").trim();
       if (id && label) hits.missions.push({ id, label });
@@ -3532,6 +3590,7 @@ function showRoom(room, options) {
   }
   if (next === "rockets" && !roomStarted) {
     roomStarted = true;
+    loadFavoriteCatalog().catch(() => {});
     load();
   } else if (next === "rockets" && !missionNow.hidden) {
     placeMission(missionNow);
