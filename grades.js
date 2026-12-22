@@ -548,9 +548,32 @@
 
   let state = loadState();
   loadUndoHistory();
+  let seenCourseIds = new Set();
+  let courseBaseline = new Map();
+  let painting = false;
 
   function activeCourse() {
     return state.courses.find((c) => c.id === state.activeCourseId) || state.courses[0];
+  }
+
+  function courseSnapshot(course) {
+    return JSON.stringify(course);
+  }
+
+  function rememberSyncPoint() {
+    seenCourseIds = new Set(state.courses.map((course) => course.id));
+    courseBaseline = new Map(state.courses.map((course) => [course.id, courseSnapshot(course)]));
+  }
+
+  function courseChangedHere(course) {
+    const previous = courseBaseline.get(course.id);
+    return previous == null || previous !== courseSnapshot(course);
+  }
+
+  function adoptStoredCourse(partial, folderIds) {
+    const course = makeCourse(partial);
+    if (!course.folderId || !folderIds.has(course.folderId)) course.folderId = null;
+    return course;
   }
 
   function mergeSavedCourses() {
@@ -570,15 +593,43 @@
       changed = true;
     });
     const folderIds = new Set(state.folders.map((folder) => folder.id));
+    const storedById = new Map();
     courses.forEach((partial) => {
       const id = partial?.id ? String(partial.id) : "";
-      if (!id || deletedCourseIds.has(id)) return;
-      if (state.courses.some((course) => course.id === id)) return;
-      const course = makeCourse(partial);
-      if (!course.folderId || !folderIds.has(course.folderId)) course.folderId = null;
-      state.courses.push(course);
+      if (id) storedById.set(id, partial);
+    });
+
+    const kept = [];
+    state.courses.forEach((course) => {
+      if (storedById.has(course.id) || !seenCourseIds.has(course.id)) {
+        kept.push(course);
+        return;
+      }
+      // Another tab removed a course this tab had already loaded.
       changed = true;
     });
+    state.courses = kept;
+
+    storedById.forEach((partial, id) => {
+      if (deletedCourseIds.has(id)) return;
+      const index = state.courses.findIndex((course) => course.id === id);
+      if (index === -1) {
+        state.courses.push(adoptStoredCourse(partial, folderIds));
+        changed = true;
+        return;
+      }
+      if (courseChangedHere(state.courses[index])) return;
+      const stored = adoptStoredCourse(partial, folderIds);
+      if (courseSnapshot(state.courses[index]) === courseSnapshot(stored)) return;
+      state.courses[index] = stored;
+      changed = true;
+    });
+
+    if (!state.courses.length) return changed;
+    if (!state.courses.some((course) => course.id === state.activeCourseId)) {
+      state.activeCourseId = state.courses[0].id;
+      changed = true;
+    }
     return changed;
   }
 
@@ -594,15 +645,20 @@
       }
       if (blockDefaultOverwrite && existing) return false;
       const merged = mergeSavedCourses();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const next = JSON.stringify(state);
+      if (existing !== next) localStorage.setItem(STORAGE_KEY, next);
       loadedFromRealSave = true;
       blockDefaultOverwrite = false;
+      rememberSyncPoint();
+      if (merged && !painting) queueMicrotask(() => paint());
       return merged;
     } catch (error) {
       // The page still works for this visit if storage is blocked.
       return false;
     }
   }
+
+  rememberSyncPoint();
 
   function cloneJson(value) {
     return JSON.parse(JSON.stringify(value));
@@ -1843,7 +1899,7 @@
         category.name = name.value;
         const renamed = syncAutoItemNames(category, previousName);
         save();
-        const title = categoriesEl.querySelector(`[data-cat-title="${category.id}"]`);
+        const title = categoriesEl.querySelector(`[data-cat-title="${CSS.escape(category.id)}"]`);
         if (title) title.textContent = category.name || "Untitled";
         if (renamed) refreshItemNameFields(category);
         compute();
@@ -1854,7 +1910,7 @@
       });
       weight.addEventListener("input", () => {
         category.weight = weight.value;
-        const meta = categoriesEl.querySelector(`[data-cat-id="${category.id}"] .grades-cat-meta`);
+        const meta = categoriesEl.querySelector(`[data-cat-id="${CSS.escape(category.id)}"] .grades-cat-meta`);
         if (meta) meta.textContent = `${formatGrade(num(category.weight) || 0)} of course · drop ${category.dropLowest || 0}`;
         save();
         compute();
@@ -2407,6 +2463,8 @@
   }
 
   function paint() {
+    if (painting) return;
+    painting = true;
     renderCourses();
     renderFolderBoard();
     renderSetup();
@@ -2416,7 +2474,11 @@
     if (save()) {
       renderCourses();
       renderFolderBoard();
+      renderSetup();
+      renderScorePanels();
+      compute();
     }
+    painting = false;
   }
 
   courseSelect.addEventListener("change", () => {
