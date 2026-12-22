@@ -2148,11 +2148,22 @@ function tally(pick) {
   return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
-function fillChoices(container, items, selected) {
-  const keep = new Set();
+function fillChoices(container, items, selected, keepSelected) {
+  const rows = items.slice();
+  if (keepSelected) {
+    const present = new Set(rows.map((item) => item.id));
+    selected.forEach((id) => {
+      if (present.has(id)) return;
+      rows.push({ id, label: id, count: 0, catalog: true });
+    });
+    rows.sort((a, b) => {
+      const aOn = selected.has(a.id) ? 0 : 1;
+      const bOn = selected.has(b.id) ? 0 : 1;
+      return aOn - bOn || b.count - a.count || a.label.localeCompare(b.label);
+    });
+  }
   container.replaceChildren();
-  items.forEach((item) => {
-    if (selected.has(item.id)) keep.add(item.id);
+  rows.forEach((item) => {
     const label = document.createElement("label");
     label.className = "choice";
     label.dataset.label = item.label;
@@ -2167,8 +2178,22 @@ function fillChoices(container, items, selected) {
     label.append(input, name, count);
     container.appendChild(label);
   });
-  selected.clear();
-  keep.forEach((id) => selected.add(id));
+  if (!keepSelected) {
+    const keep = new Set(rows.filter((item) => selected.has(item.id)).map((item) => item.id));
+    selected.clear();
+    keep.forEach((id) => selected.add(id));
+  }
+}
+
+function withSelectedLabels(items, selected, extras) {
+  const rows = items.slice();
+  const present = new Set(rows.map((item) => item.id));
+  selected.forEach((id) => {
+    if (present.has(id)) return;
+    const extra = (extras || []).find((item) => item.id === id);
+    rows.push({ id, label: (extra && extra.label) || id, count: 0, catalog: true });
+  });
+  return rows;
 }
 
 function mergeChoiceItems(base, extras, hits) {
@@ -2305,8 +2330,20 @@ function scheduleCatalogSearch() {
 }
 
 function fillMissionChoices(items) {
+  const rows = items.slice();
+  const present = new Set(rows.map((item) => item.id));
+  favoriteLaunches.forEach((id) => {
+    if (present.has(id)) return;
+    const extra = favoriteExtras.missions.find((item) => item.id === id);
+    rows.push({ id, label: (extra && extra.label) || id, count: 0, catalog: true });
+  });
+  rows.sort((a, b) => {
+    const aOn = favoriteLaunches.has(a.id) ? 0 : 1;
+    const bOn = favoriteLaunches.has(b.id) ? 0 : 1;
+    return aOn - bOn || a.label.localeCompare(b.label);
+  });
   favMissionChoices.replaceChildren();
-  items.forEach((item) => {
+  rows.forEach((item) => {
     const label = document.createElement("label");
     label.className = "choice";
     label.dataset.label = item.label;
@@ -2321,21 +2358,22 @@ function fillMissionChoices(items) {
     label.append(input, name, count);
     favMissionChoices.appendChild(label);
   });
-  favMissionSection.hidden = items.length === 0;
+  favMissionSection.hidden = rows.length === 0;
 }
 
 function listSearchQuery(input) {
   return String((input && input.value) || "").trim().toLowerCase();
 }
 
-function filterPanelLists(containers, query, emptyNote) {
+function filterPanelLists(containers, query, emptyNote, keepChecked) {
   let visible = 0;
   containers.forEach((container) => {
     const section = container.closest("section");
     let shown = 0;
     container.querySelectorAll(".choice").forEach((label) => {
       const text = String(label.dataset.label || label.textContent || "").toLowerCase();
-      const match = !query || text.includes(query);
+      const checked = Boolean(label.querySelector("input") && label.querySelector("input").checked);
+      const match = !query || text.includes(query) || (keepChecked && checked);
       label.hidden = !match;
       if (match) shown += 1;
     });
@@ -2351,7 +2389,8 @@ function applyFavoritesSearch() {
   filterPanelLists(
     [favWhoChoices, favWhereChoices, favRocketChoices, favMissionChoices],
     listSearchQuery(favoritesSearch),
-    favoritesSearchEmpty
+    favoritesSearchEmpty,
+    true
   );
   if (!favMissionChoices.querySelectorAll(".choice").length) favMissionSection.hidden = true;
   else if ([...favMissionChoices.querySelectorAll(".choice")].some((label) => !label.hidden)) {
@@ -2372,18 +2411,21 @@ function buildFavorites() {
   const hits = query.length >= 2 ? catalogHits : { who: [], where: [], rocket: [], missions: [] };
   fillChoices(
     favWhoChoices,
-    mergeChoiceItems(tally((launch) => whoOf(launch)), favoriteExtras.who, hits.who),
-    favoriteDims.who
+    withSelectedLabels(mergeChoiceItems(tally((launch) => whoOf(launch)), favoriteExtras.who, hits.who), favoriteDims.who, favoriteExtras.who),
+    favoriteDims.who,
+    true
   );
   fillChoices(
     favWhereChoices,
-    mergeChoiceItems(tally((launch) => [whereOf(launch)]), favoriteExtras.where, hits.where),
-    favoriteDims.where
+    withSelectedLabels(mergeChoiceItems(tally((launch) => [whereOf(launch)]), favoriteExtras.where, hits.where), favoriteDims.where, favoriteExtras.where),
+    favoriteDims.where,
+    true
   );
   fillChoices(
     favRocketChoices,
-    mergeChoiceItems(tally((launch) => [rocketOf(launch)]), favoriteExtras.rocket, hits.rocket),
-    favoriteDims.rocket
+    withSelectedLabels(mergeChoiceItems(tally((launch) => [rocketOf(launch)]), favoriteExtras.rocket, hits.rocket), favoriteDims.rocket, favoriteExtras.rocket),
+    favoriteDims.rocket,
+    true
   );
   fillMissionChoices(mergeChoiceItems([], favoriteExtras.missions, hits.missions));
   applyFavoritesSearch();
@@ -2670,10 +2712,11 @@ function watchChoices(container, selected) {
 
 function watchFavoriteChoices(container, selected, extraKind) {
   container.addEventListener("change", (event) => {
-    selected.clear();
-    container.querySelectorAll("input:checked").forEach((input) => selected.add(input.value));
     const input = event.target.closest("input");
-    if (input && extraKind) {
+    if (!input) return;
+    if (input.checked) selected.add(input.value);
+    else selected.delete(input.value);
+    if (extraKind) {
       const label = input.closest(".choice");
       rememberFavoriteExtra(extraKind, input.value, (label && label.dataset.label) || "", input.checked);
     }
@@ -2681,6 +2724,7 @@ function watchFavoriteChoices(container, selected, extraKind) {
     updateFavoritesButton();
     activePresetId = "";
     renderFavoritePresets();
+    applyFavoritesSearch();
     if (favoritesOnly) render();
   });
 }
@@ -2702,6 +2746,7 @@ favMissionChoices.addEventListener("change", (event) => {
   updateFavoritesButton();
   activePresetId = "";
   renderFavoritePresets();
+  applyFavoritesSearch();
   if (favoritesOnly) render();
 });
 
