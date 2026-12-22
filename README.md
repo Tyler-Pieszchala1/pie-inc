@@ -27,7 +27,7 @@ python3 -m pip install certifi
 
 ## Launch list cache
 
-Live Rockets reads a shared `launches.json` refreshed from [Launch Library 2](https://thespacedevs.com/) on a hybrid schedule:
+Live Rockets reads a shared `launches.json` refreshed from [Launch Library 2](https://thespacedevs.com/) `mode=detailed` on a hybrid schedule, so the saved list can include webcast, YouTube, and rocket website links when Launch Library provides them:
 
 - About every **20 minutes** for the full list
 - Every **5 minutes** while any launch is inside **T−20** or **In flight** (so scrubs/aborts land in the shared file sooner)
