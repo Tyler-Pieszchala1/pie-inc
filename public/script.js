@@ -3621,11 +3621,12 @@ function showRoom(room, options) {
     placeMission(missionNow);
   }
   if (next === "home") {
-    const last = document.documentElement.dataset.lastSlice;
-    const slice = last === "grades" ? sliceGrades : last === "converter" ? sliceConverter : sliceRockets;
-    if (options && options.restoreFocus && slice) slice.focus();
+    showSliceNote("");
+    const active = document.activeElement;
+    if (active === sliceRockets || active === sliceGrades || active === sliceConverter) active.blur();
+    const brand = document.querySelector("#brand");
+    if (options && options.restoreFocus && brand) brand.focus();
   } else {
-    document.documentElement.dataset.lastSlice = next;
     const brand = document.querySelector("#brand");
     if (brand) brand.focus();
   }
