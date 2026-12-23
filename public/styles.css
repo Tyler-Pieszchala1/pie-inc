@@ -508,7 +508,7 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .converter-card h2 { margin: 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
 .converter-hint { margin: 0.45rem 0 0.75rem; font-size: 0.88rem; }
 .converter-file { display: grid; gap: 0.3rem; margin: 0.7rem 0 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
-.converter-file input, .converter-file textarea { width: 100%; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.55rem 0.7rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; letter-spacing: 0; text-transform: none; }
+.converter-file input, .converter-file textarea, .converter-file select { width: 100%; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.55rem 0.7rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; letter-spacing: 0; text-transform: none; }
 #converter-file, #converter-merge, #converter-pdf-text { color: transparent; }
 #converter-file::file-selector-button, #converter-merge::file-selector-button, #converter-pdf-text::file-selector-button { color: var(--ink); }
 .converter-files { list-style: none; margin: 0.55rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
@@ -518,7 +518,7 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .converter-file-remove:hover { border-color: var(--ink); }
 .converter-file-remove:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .converter-file textarea { resize: vertical; min-height: 8rem; line-height: 1.45; }
-.converter-file input:focus, .converter-file textarea:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
+.converter-file input:focus, .converter-file textarea:focus, .converter-file select:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
 .converter-note, .converter-warn, .converter-status { margin: 0.65rem 0 0; font-size: 0.88rem; }
 .converter-warn { color: var(--amber); display: grid; gap: 0.25rem; }
 .converter-warn-line { display: block; }
