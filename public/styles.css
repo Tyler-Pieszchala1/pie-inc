@@ -92,7 +92,8 @@ g.pie-edge { pointer-events: none; }
 }
 .slice-mark-grades rect { fill: var(--on-hold); }
 .slice-mark-grades line { stroke: var(--on-hold-ink); stroke-width: 1.6; stroke-linecap: round; }
-.slice-mark-converter rect, .slice-mark-converter path { fill: var(--on-hold); }
+.slice-mark-converter path { fill: var(--on-hold); }
+.slice-mark-converter .slice-window { fill: var(--on-hold-ink); }
 /* Pie cut: fill + crust ride together along slice angle; black gap underneath */
 .pie-svg:has(#slice-hit:hover) #slice-tan,
 .pie-svg:has(#slice-hit:focus-visible) #slice-tan,
