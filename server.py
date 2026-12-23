@@ -44,6 +44,10 @@ PAGES = (
     "pdf-lib.min.js",
     "pdf.min.js",
     "pdf.worker.min.js",
+    "converter-formats.js",
+    "libheif.js",
+    "UTIF.js",
+    "pako.min.js",
     "styles.css",
 )
 PAGE_TYPES = {
@@ -55,6 +59,10 @@ PAGE_TYPES = {
     "pdf-lib.min.js": "text/javascript; charset=utf-8",
     "pdf.min.js": "text/javascript; charset=utf-8",
     "pdf.worker.min.js": "text/javascript; charset=utf-8",
+    "converter-formats.js": "text/javascript; charset=utf-8",
+    "libheif.js": "text/javascript; charset=utf-8",
+    "UTIF.js": "text/javascript; charset=utf-8",
+    "pako.min.js": "text/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
     "favicon.ico": "image/x-icon",
     "apple-touch-icon.png": "image/png",

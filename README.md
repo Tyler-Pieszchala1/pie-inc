@@ -50,6 +50,7 @@ python3 refresh_catalog.py --if-stale
 
 - HTML, CSS, and JavaScript for the page in `public/`
 - Vendored `pdf-lib` and PDF.js in `public/` so PDF merge, PDF writing, and PDF text extraction stay in the browser. PDF.js is Apache-2.0; pdf-lib is MIT.
+- Vendored `libheif.js` (LGPL-3.0), `UTIF.js` (MIT), and `pako.min.js` (MIT and Zlib) so HEIC and TIFF decoding stay on this site.
 - Shared `launches.json` and `catalog.json` for the hosted static app, with matching GitHub raw copies at the repo root
 - A small Python server for local `/api/launches` and map proxying
 - [Launch Library 2](https://thespacedevs.com/) as the upstream source
