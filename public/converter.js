@@ -4,6 +4,7 @@
   const MAX_TEXT_CHARS = 200000;
   const MAX_CANVAS = 8192;
   const MERGE_MAX = 12;
+  const MAX_PDF_PAGES = 30;
   const VIDEO_KINDS = ["mp4", "webm", "mkv", "avi", "mov", "3gp", "3g2", "m4v", "mts"];
   const MAX_ARCHIVE_ENTRIES = 2000;
   const MAX_ARCHIVE_UNCOMPRESSED = 80 * 1024 * 1024;
@@ -19,6 +20,8 @@
   const innerWrap = document.querySelector("#converter-inner-wrap");
   const innerSelect = document.querySelector("#converter-inner");
   const innerLabel = document.querySelector("#converter-inner-label");
+  const archiveBackWrap = document.querySelector("#converter-archive-back-wrap");
+  const archiveBackBtn = document.querySelector("#converter-archive-back");
   const targetsEl = document.querySelector("#converter-targets");
   const warnEl = document.querySelector("#converter-warn");
   const goWrap = document.querySelector("#converter-go-wrap");
@@ -29,6 +32,7 @@
   const mergeList = document.querySelector("#converter-merge-list");
   const mergeBtn = document.querySelector("#converter-merge-go");
   const mergeNote = document.querySelector("#converter-merge-note");
+  const mergeLabel = document.querySelector("#converter-merge-label");
   const textArea = document.querySelector("#converter-text");
   const textPdfBtn = document.querySelector("#converter-text-pdf");
   const pdfTextInput = document.querySelector("#converter-pdf-text");
@@ -955,29 +959,41 @@
     return lines;
   }
 
+  function plainPdfTextError(error) {
+    const message = String((error && error.message) || "");
+    if (/WinAnsi|cannot encode/i.test(message)) {
+      return new Error("This page cannot put some characters into a PDF.");
+    }
+    return error instanceof Error ? error : new Error("The PDF could not be made.");
+  }
+
   async function textToPdf(text) {
     if (!window.PDFLib) throw new Error("The PDF writer did not load.");
-    const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
-    const doc = await PDFDocument.create();
-    const font = await doc.embedFont(StandardFonts.TimesRoman);
-    const size = 12;
-    const margin = 54;
-    const pageWidth = 612;
-    const pageHeight = 792;
-    const maxWidth = pageWidth - margin * 2;
-    const lines = wrapPdfText(text, font, size, maxWidth);
-    let page = doc.addPage([pageWidth, pageHeight]);
-    let y = pageHeight - margin;
-    lines.forEach((line) => {
-      if (y < margin) {
-        page = doc.addPage([pageWidth, pageHeight]);
-        y = pageHeight - margin;
-      }
-      page.drawText(line || " ", { x: margin, y, size, font, color: rgb(0.07, 0.08, 0.09) });
-      y -= 16;
-    });
-    const bytes = await doc.save();
-    return new Blob([bytes], { type: "application/pdf" });
+    try {
+      const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
+      const doc = await PDFDocument.create();
+      const font = await doc.embedFont(StandardFonts.TimesRoman);
+      const size = 12;
+      const margin = 54;
+      const pageWidth = 612;
+      const pageHeight = 792;
+      const maxWidth = pageWidth - margin * 2;
+      const lines = wrapPdfText(text, font, size, maxWidth);
+      let page = doc.addPage([pageWidth, pageHeight]);
+      let y = pageHeight - margin;
+      lines.forEach((line) => {
+        if (y < margin) {
+          page = doc.addPage([pageWidth, pageHeight]);
+          y = pageHeight - margin;
+        }
+        page.drawText(line || " ", { x: margin, y, size, font, color: rgb(0.07, 0.08, 0.09) });
+        y -= 16;
+      });
+      const bytes = await doc.save();
+      return new Blob([bytes], { type: "application/pdf" });
+    } catch (error) {
+      throw plainPdfTextError(error);
+    }
   }
 
   async function canvasToPdf(canvas) {
@@ -1039,7 +1055,7 @@
   async function pdfToCanvases(buf) {
     const pdf = await loadPdf(buf);
     const canvases = [];
-    const limit = Math.min(pdf.numPages, 30);
+    const limit = Math.min(pdf.numPages, MAX_PDF_PAGES);
     for (let i = 1; i <= limit; i += 1) {
       const page = await pdf.getPage(i);
       const viewport = page.getViewport({ scale: 2 });
@@ -1520,6 +1536,51 @@
     return { id, label: TYPE_LABEL[id] || id.toUpperCase(), note: note || "" };
   }
 
+  function pdfImageNote(base) {
+    if (current && current.pageCount > MAX_PDF_PAGES) {
+      return `${base} Image export includes only the first ${MAX_PDF_PAGES} pages.`;
+    }
+    return base;
+  }
+
+  function isArchiveKind(kind) {
+    return ARCHIVE_KINDS.includes(kind) || kind === "gz" || kind === "cbz";
+  }
+
+  function archiveJobNote(name, label, extra) {
+    return `${name} is ${label}. Convert or list this archive, or choose a file inside to convert one item.${extra || ""}`;
+  }
+
+  function fileKindNote(fileName, info, extra) {
+    const label = TYPE_LABEL[info.kind] || info.kind;
+    if (isArchiveKind(info.kind)) return archiveJobNote(fileName, label, extra);
+    return `${fileName} is ${label}. Only types this file can become are listed.${extra || ""}`;
+  }
+
+  async function rememberPdfPages(info) {
+    if (!info || info.kind !== "pdf") return "";
+    try {
+      const pdf = await loadPdf(info.buf);
+      info.pageCount = pdf.numPages;
+      if (pdf.numPages > MAX_PDF_PAGES) {
+        return ` This PDF has ${pdf.numPages} pages. Image export includes only the first ${MAX_PDF_PAGES} pages.`;
+      }
+    } catch (error) {
+      info.pageCount = 0;
+    }
+    return "";
+  }
+
+  function setArchiveBack(visible) {
+    if (archiveBackWrap) archiveBackWrap.hidden = !visible;
+  }
+
+  function syncMergeButton() {
+    if (!mergeBtn) return;
+    mergeBtn.disabled = mergeFiles.length < 2;
+    if (mergeLabel) mergeLabel.textContent = mergeFiles.length ? "Add more PDFs" : "PDFs";
+  }
+
   function imageTargets(kind, extraNote) {
     const imageNote = extraNote || "Re-encoding can change compression and drops camera metadata.";
     const list = [target("png"), target("jpeg", "JPEG has no transparency and uses lossy compression."), target("bmp"), target("gif", "GIF uses a limited color palette."), target("ico", "ICO stores a small icon-sized image."), target("pdf", "The image is placed on a PDF page at pixel size.")];
@@ -1557,8 +1618,8 @@
     }
     if (kind === "pdf") {
       return [
-        target("png", "Each page becomes an image. Fine text can look softer."),
-        target("jpeg", "Each page becomes a JPEG image. Layout is flattened."),
+        target("png", pdfImageNote("Each page becomes an image. Fine text can look softer.")),
+        target("jpeg", pdfImageNote("Each page becomes a JPEG image. Layout is flattened.")),
         target("txt", "Extracted text may not keep the original layout."),
         target("pdf", "Scripts are removed where the page can find them."),
       ];
@@ -1919,6 +1980,7 @@
         return { blob, filename: `${name}.pdf` };
       }
       const rendered = await pdfToCanvases(buf);
+      current.pageCount = rendered.pageCount;
       if (rendered.canvases.length === 1) return canvasOutputs(rendered.canvases[0], targetId, name);
       const entries = [];
       for (let i = 0; i < rendered.canvases.length; i += 1) {
@@ -2087,7 +2149,7 @@
         const pages = entries.filter((entry) => /\.(jpe?g|png|gif|webp|bmp)$/i.test(entry.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
         if (!pages.length) throw new Error("This comic archive has no page images.");
         const canvases = [];
-        const limit = targetId === "pdf" ? Math.min(pages.length, 30) : 1;
+        const limit = targetId === "pdf" ? Math.min(pages.length, MAX_PDF_PAGES) : 1;
         for (let i = 0; i < limit; i += 1) {
           canvases.push(canvasFromBitmap(await bitmapFromBlob(new Blob([pages[i].data]))));
         }
@@ -2263,9 +2325,13 @@
       for (let i = 0; i < chosen.length; i += 1) {
         results.push(await convertCurrent(chosen[i].id));
       }
+      const longPdfImages = current.kind === "pdf"
+        && current.pageCount > MAX_PDF_PAGES
+        && chosen.some((item) => item.id === "png" || item.id === "jpeg");
+      const pageNote = longPdfImages ? ` Image export includes only the first ${MAX_PDF_PAGES} pages.` : "";
       if (results.length === 1) {
         downloadBlob(results[0].blob, results[0].filename);
-        setStatus(statusEl, `Downloaded ${results[0].filename}.`);
+        setStatus(statusEl, `Downloaded ${results[0].filename}.${pageNote}`);
       } else {
         const entries = [];
         for (let i = 0; i < results.length; i += 1) {
@@ -2276,7 +2342,7 @@
         }
         const zipName = `${baseName(current.file.name)}-converted.zip`;
         downloadBlob(zipStore(entries), zipName);
-        setStatus(statusEl, `Downloaded ${zipName}.`);
+        setStatus(statusEl, `Downloaded ${zipName}.${pageNote}`);
       }
     } catch (error) {
       setStatus(statusEl, error.message || "The conversion failed.", true);
@@ -2323,7 +2389,7 @@
     const detected = await detectType(buf, file.name);
     if (file.size > sizeLimitFor(detected.kind)) throw new Error(tooLargeMessage(detected.kind));
     if (detected.kind === "unknown") {
-      throw new Error("This page does not recognize that file type.");
+      throw new Error("This page does not recognize that file type. Try another file.");
     }
     if (detected.blocked) throw new Error(detected.blocked);
     if (detected.kind === "gz" && detected.inner && detected.innerKind && detected.innerKind !== "unknown" && detected.innerKind !== "tar") {
@@ -2350,6 +2416,7 @@
   function hideInnerPicker() {
     if (innerWrap) innerWrap.hidden = true;
     if (innerSelect) innerSelect.replaceChildren();
+    setArchiveBack(false);
   }
 
   function fillInnerPicker(label, items, selected) {
@@ -2379,25 +2446,32 @@
       renderTargets(current);
       return;
     }
-    if (!(ARCHIVE_KINDS.includes(current.kind) || current.kind === "gz" || current.kind === "cbz")) return;
-    const entries = safeArchiveEntries(archiveEntries(current.kind, current.buf, current.files, current.inner), current.nest);
-    const chosen = entries.find((entry) => entry.name === current.picked);
+    if (!isArchiveKind(current.kind)) return;
+    const parent = current;
+    const entries = safeArchiveEntries(archiveEntries(parent.kind, parent.buf, parent.files, parent.inner), parent.nest);
+    const chosen = entries.find((entry) => entry.name === parent.picked);
     if (!chosen) return;
-    if (current.nest >= 1 && isArchiveName(chosen.name)) {
+    if (parent.nest >= 1 && isArchiveName(chosen.name)) {
       setStatus(statusEl, "Nested archives past one level are not opened.", true);
       return;
     }
     try {
       const nestedFile = new File([chosen.data], chosen.name.split("/").pop() || "file");
       const nested = await readChosenFile(nestedFile);
-      nested.nest = (current.nest || 0) + (ARCHIVE_KINDS.includes(nested.kind) || nested.kind === "gz" ? 1 : 0);
-      nested.archiveParent = current;
+      nested.nest = (parent.nest || 0) + (isArchiveKind(nested.kind) ? 1 : 0);
+      nested.archiveParent = parent;
       current = nested;
-      const label = TYPE_LABEL[current.kind] || current.kind;
+      const pageNote = await rememberPdfPages(current);
       fileNote.hidden = false;
-      fileNote.textContent = `${nestedFile.name} from the archive is ${label}. Only types this file can become are listed.`;
+      fileNote.classList.remove("is-error");
+      if (isArchiveKind(current.kind)) {
+        fileNote.textContent = archiveJobNote(nestedFile.name, TYPE_LABEL[current.kind] || current.kind, pageNote);
+      } else {
+        fileNote.textContent = `${nestedFile.name} from the archive is ${TYPE_LABEL[current.kind] || current.kind}. Only types this file can become are listed.${pageNote}`;
+      }
       try {
         showPickers(current);
+        setArchiveBack(true);
       } catch (error) {
         rejectLoadedFile(error.message || "That archive could not be listed.");
         return;
@@ -2409,16 +2483,43 @@
     }
   }
 
+  async function restoreArchive() {
+    if (!current || !current.archiveParent) return;
+    current = current.archiveParent;
+    selectedTargets = [];
+    const displayName = current.file && current.file.name ? current.file.name : "archive";
+    const gzNote = current.kind === "gz" && current.innerKind && current.innerKind !== "unknown"
+      ? ` The unpacked file is ${TYPE_LABEL[current.innerKind] || current.innerKind}.`
+      : "";
+    fileNote.hidden = false;
+    fileNote.classList.remove("is-error");
+    fileNote.textContent = fileKindNote(displayName, current, gzNote);
+    try {
+      showPickers(current);
+      setArchiveBack(Boolean(current.archiveParent));
+    } catch (error) {
+      rejectLoadedFile(error.message || "That archive could not be listed.");
+      return;
+    }
+    if (!targetsFor(current.kind).length) {
+      setStatus(statusEl, "This browser cannot convert that recognized file.", true);
+    } else {
+      renderTargets(current);
+      setStatus(statusEl, "");
+    }
+  }
+
   function showPickers(info) {
     hideInnerPicker();
     if (info.kind === "sqlite") {
       const tables = window.PieFormats.sqliteTables(info.buf).map((item) => item.name);
       fillInnerPicker("Table", tables, tables[0] || "");
       info.picked = tables[0] || "";
-    } else if (ARCHIVE_KINDS.includes(info.kind) || info.kind === "gz" || info.kind === "cbz") {
+    } else if (isArchiveKind(info.kind)) {
       const entries = safeArchiveEntries(archiveEntries(info.kind, info.buf, info.files, info.inner), info.nest);
       fillInnerPicker("File inside", entries.map((entry) => entry.name), "");
     }
+    setArchiveBack(Boolean(info.archiveParent));
   }
 
   function rejectLoadedFile(message) {
@@ -2430,8 +2531,9 @@
     warnEl.hidden = true;
     warnEl.replaceChildren();
     fileNote.hidden = false;
+    fileNote.classList.add("is-error");
     fileNote.textContent = message;
-    setStatus(statusEl, message, true);
+    setStatus(statusEl, "");
     syncConvertButton();
   }
 
@@ -2447,6 +2549,7 @@
     warnEl.hidden = true;
     warnEl.replaceChildren();
     fileNote.hidden = true;
+    fileNote.classList.remove("is-error");
     fileNote.textContent = "";
     syncConvertButton();
     setStatus(statusEl, "");
@@ -2464,6 +2567,7 @@
     if (!file) {
       renderFileList(fileList, [], () => {});
       fileNote.hidden = true;
+      fileNote.classList.remove("is-error");
       return;
     }
     renderFileList(fileList, [file], () => resetConvertFile());
@@ -2471,13 +2575,15 @@
       const loaded = await readChosenFile(file);
       if (gen !== convertLoadGen) return;
       current = loaded;
-      const label = TYPE_LABEL[current.kind] || current.kind;
+      const pageNote = await rememberPdfPages(current);
+      if (gen !== convertLoadGen) return;
       const macro = current.hasMacro ? " Embedded macros are left out of the conversion." : "";
       const gzNote = current.kind === "gz" && current.innerKind && current.innerKind !== "unknown"
-        ? ` The unpacked file is ${TYPE_LABEL[current.innerKind] || current.innerKind}. Choose a file inside to convert it.`
+        ? ` The unpacked file is ${TYPE_LABEL[current.innerKind] || current.innerKind}.`
         : "";
       fileNote.hidden = false;
-      fileNote.textContent = `${file.name} is ${label}. Only types this file can become are listed.${macro}${gzNote}`;
+      fileNote.classList.remove("is-error");
+      fileNote.textContent = fileKindNote(file.name, current, `${macro}${gzNote}${pageNote}`);
       try {
         showPickers(current);
       } catch (error) {
@@ -2501,8 +2607,9 @@
       mergeFiles.splice(index, 1);
       if (mergeInput) mergeInput.value = "";
       renderMergeFiles();
-      setStatus(mergeNote, "");
+      setStatus(mergeNote, mergeFiles.length === 1 ? "Choose Files again to add another PDF." : "");
     });
+    syncMergeButton();
   }
 
   async function addMergeFiles(files) {
@@ -2528,7 +2635,9 @@
       mergeFiles.push(file);
     }
     renderMergeFiles();
-    setStatus(mergeNote, problem, Boolean(problem));
+    if (problem) setStatus(mergeNote, problem, true);
+    else if (mergeFiles.length === 1) setStatus(mergeNote, "Choose Files again to add another PDF.");
+    else setStatus(mergeNote, "");
   }
 
   function renderPdfTextFile() {
@@ -2556,6 +2665,12 @@
   if (innerSelect) {
     innerSelect.addEventListener("change", () => {
       applyInnerPick();
+    });
+  }
+
+  if (archiveBackBtn) {
+    archiveBackBtn.addEventListener("click", () => {
+      restoreArchive();
     });
   }
 
@@ -2642,9 +2757,15 @@
         if (ascii(buf, 0, 5) !== "%PDF-") throw new Error("That file is not a PDF.");
         extractedText = await pdfToText(buf);
         textOut.hidden = false;
-        textOut.textContent = extractedText || "(No text was found.)";
-        textDownload.hidden = false;
-        setStatus(textNote, extractedText ? "Text extracted." : "No text was found in that PDF.");
+        if (extractedText) {
+          textOut.textContent = extractedText;
+          textDownload.hidden = false;
+          setStatus(textNote, "Text extracted.");
+        } else {
+          textOut.textContent = "This PDF has no selectable text. A scan or photo PDF will look empty here.";
+          textDownload.hidden = true;
+          setStatus(textNote, "This PDF has no selectable text.");
+        }
       } catch (error) {
         setStatus(textNote, error.message || "The text could not be extracted.", true);
       }
@@ -2653,7 +2774,10 @@
 
   if (textDownload) {
     textDownload.addEventListener("click", () => {
+      if (!extractedText) return;
       downloadBlob(new Blob([extractedText], { type: "text/plain" }), "extracted.txt");
     });
   }
+
+  syncMergeButton();
 })();
