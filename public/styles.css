@@ -508,6 +508,14 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .converter-hint { margin: 0.45rem 0 0.75rem; font-size: 0.88rem; }
 .converter-file { display: grid; gap: 0.3rem; margin: 0.7rem 0 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
 .converter-file input, .converter-file textarea { width: 100%; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.55rem 0.7rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; letter-spacing: 0; text-transform: none; }
+#converter-file, #converter-merge, #converter-pdf-text { color: transparent; }
+#converter-file::file-selector-button, #converter-merge::file-selector-button, #converter-pdf-text::file-selector-button { color: var(--ink); }
+.converter-files { list-style: none; margin: 0.55rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
+.converter-file-row { display: flex; align-items: center; justify-content: space-between; gap: 0.7rem; padding: 0.45rem 0.65rem; border: 1px solid var(--line); border-radius: 0.7rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.9rem; }
+.converter-file-name { min-width: 0; overflow-wrap: anywhere; }
+.converter-file-remove { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 999px; padding: 0.28rem 0.7rem; background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.8rem; cursor: pointer; }
+.converter-file-remove:hover { border-color: var(--ink); }
+.converter-file-remove:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .converter-file textarea { resize: vertical; min-height: 8rem; line-height: 1.45; }
 .converter-file input:focus, .converter-file textarea:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
 .converter-note, .converter-warn, .converter-status { margin: 0.65rem 0 0; font-size: 0.88rem; }
@@ -517,7 +525,12 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .converter-targets { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.8rem 0 0; }
 .converter-target { border: 1px solid var(--line); border-radius: 999px; padding: 0.4rem 0.8rem; background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.86rem; cursor: pointer; }
 .converter-target:hover { border-color: var(--ink); }
+.converter-target[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .converter-target:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+#converter-go:disabled, #converter-clear:disabled { opacity: 0.4; cursor: default; }
+.converter-clear { border: 1px solid var(--line); border-radius: 999px; padding: 0.7rem 1rem; background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; font-weight: 600; cursor: pointer; }
+.converter-clear:hover { border-color: var(--ink); }
+.converter-clear:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .converter-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; margin: 0.8rem 0 0; }
 .converter-text-out { margin: 0.8rem 0 0; padding: 0.75rem 0.85rem; border: 1px solid var(--line); border-radius: 0.8rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.9rem; white-space: pre-wrap; max-height: 18rem; overflow: auto; }
 @media (max-width: 760px) {

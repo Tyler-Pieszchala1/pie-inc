@@ -461,7 +461,7 @@
     <section class="converter-intro">
       <p class="eyebrow">File converter</p>
       <h1>Change a file.</h1>
-      <p class="converter-lead">Pick a file and only the types it can become are shown. Conversion stays in this browser. Files are not uploaded or saved.</p>
+      <p class="converter-lead">Pick a file, choose the types you want, then click Convert. Conversion stays in this browser. Files are not uploaded or saved.</p>
     </section>
 
     <section class="converter-card" aria-labelledby="converter-pick-heading">
@@ -471,19 +471,25 @@
         <span>File</span>
         <input id="converter-file" type="file">
       </label>
+      <ul class="converter-files" id="converter-file-list" hidden></ul>
       <p class="converter-note" id="converter-file-note" hidden></p>
       <div class="converter-targets" id="converter-targets" hidden></div>
       <p class="converter-warn" id="converter-warn" hidden></p>
+      <div class="converter-actions" id="converter-go-wrap" hidden>
+        <button class="watch" id="converter-go" type="button" disabled>Convert</button>
+        <button class="converter-clear" id="converter-clear" type="button" disabled>Clear</button>
+      </div>
       <p class="converter-status" id="converter-status" role="status"></p>
     </section>
 
     <section class="converter-card" aria-labelledby="converter-merge-heading">
       <h2 id="converter-merge-heading">Combine PDFs</h2>
-      <p class="converter-hint">Pick two or more PDFs. They are joined in the order you chose them.</p>
+      <p class="converter-hint">Pick two or more PDFs. Each file name is listed, and you can remove one if it was added by mistake. They are joined in the order you chose them.</p>
       <label class="converter-file">
         <span>PDFs</span>
         <input id="converter-merge" type="file" accept="application/pdf,.pdf" multiple>
       </label>
+      <ul class="converter-files" id="converter-merge-list" hidden></ul>
       <div class="converter-actions">
         <button class="watch" id="converter-merge-go" type="button">Combine and download</button>
       </div>
@@ -504,6 +510,7 @@
         <span>PDF</span>
         <input id="converter-pdf-text" type="file" accept="application/pdf,.pdf">
       </label>
+      <ul class="converter-files" id="converter-pdf-text-list" hidden></ul>
       <div class="converter-actions">
         <button class="details" id="converter-pdf-extract" type="button">Extract text</button>
         <button class="details" id="converter-text-download" type="button" hidden>Download text</button>
