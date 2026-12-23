@@ -2323,22 +2323,45 @@ async function fetchFavoriteCatalog(url) {
   return data;
 }
 
+function catalogRefreshComplete(data) {
+  const refresh = data && data.refresh;
+  if (!refresh || typeof refresh !== "object") {
+    return Boolean((data.rockets || []).length && (data.agencies || []).length && (data.locations || []).length);
+  }
+  return ["rockets", "agencies", "locations", "missions"].every((key) => refresh[key] && refresh[key].done);
+}
+
+function catalogCoverage(data) {
+  return (data.rockets || []).length + (data.agencies || []).length + (data.locations || []).length + (data.missions || []).length;
+}
+
 async function loadFavoriteCatalog() {
   if (favoriteCatalog) return favoriteCatalog;
   if (favoriteCatalogLoad) return favoriteCatalogLoad;
   favoriteCatalogLoad = (async () => {
-    // Hosted builds prefer the GitHub raw mirror, same as the launch list.
-    const urls = proxyMissing
+    // A published copy can lag the shared file while a refresh is still paging.
+    // Keep looking until one copy is complete, and never call Launch Library here.
+    const hosted = location.hostname !== "127.0.0.1" && location.hostname !== "localhost";
+    const urls = hosted || proxyMissing
       ? [SHARED_CATALOG_URL, "/catalog.json"]
       : ["/catalog.json", SHARED_CATALOG_URL];
+    let best = null;
     let lastError = null;
     for (const url of urls) {
       try {
-        favoriteCatalog = await fetchFavoriteCatalog(url);
-        return favoriteCatalog;
+        const data = await fetchFavoriteCatalog(url);
+        if (!best || catalogCoverage(data) > catalogCoverage(best)) best = data;
+        if (catalogRefreshComplete(data)) {
+          favoriteCatalog = data;
+          return favoriteCatalog;
+        }
       } catch (problem) {
         lastError = problem;
       }
+    }
+    if (best) {
+      favoriteCatalog = best;
+      return favoriteCatalog;
     }
     throw lastError || new Error("favorites catalog unavailable");
   })();
