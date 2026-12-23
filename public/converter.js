@@ -188,6 +188,10 @@
     return cut || "file";
   }
 
+  function escapeHtml(value) {
+    return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  }
+
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -1751,7 +1755,7 @@
       if (targetId === "txt") return { blob: new Blob([plain], { type: "text/plain" }), filename: `${name}.txt` };
       if (targetId === "html") {
         const body = kind === "html" ? stripHtml(text) : plain;
-        const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${name}</title></head><body><pre>${body.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre></body></html>`;
+        const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escapeHtml(name)}</title></head><body><pre>${body.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre></body></html>`;
         return { blob: new Blob([html], { type: "text/html" }), filename: `${name}.html` };
       }
       if (targetId === "md") return { blob: new Blob([text], { type: "text/markdown" }), filename: `${name}.md` };
@@ -1815,7 +1819,7 @@
       const text = typeof extracted === "string" ? extracted : extracted.text;
       if (targetId === "txt") return { blob: new Blob([text], { type: "text/plain" }), filename: `${name}.txt` };
       if (targetId === "html") {
-        const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${name}</title></head><body><pre>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre></body></html>`;
+        const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escapeHtml(name)}</title></head><body><pre>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre></body></html>`;
         return { blob: new Blob([html], { type: "text/html" }), filename: `${name}.html` };
       }
       if (targetId === "pdf") return { blob: await textToPdf(text), filename: `${name}.pdf` };
@@ -1837,7 +1841,7 @@
       }
       const text = kind === "doc" ? formats.extractDoc(buf) : formats.extractPpt(buf);
       if (targetId === "html") {
-        const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${name}</title></head><body><pre>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre></body></html>`;
+        const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escapeHtml(name)}</title></head><body><pre>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre></body></html>`;
         return { blob: new Blob([html], { type: "text/html" }), filename: `${name}.html` };
       }
       if (targetId === "pdf") return { blob: await textToPdf(text), filename: `${name}.pdf` };
@@ -1854,7 +1858,7 @@
         return canvasOutputs(await canvasFromBitmap(await bitmapFromBlob(new Blob([preview.data]))), targetId, name);
       }
       if (targetId === "html") {
-        const clean = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${name}</title></head><body><pre>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre></body></html>`;
+        const clean = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escapeHtml(name)}</title></head><body><pre>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre></body></html>`;
         return { blob: new Blob([clean], { type: "text/html" }), filename: `${name}.html` };
       }
       if (targetId === "pdf") return { blob: await textToPdf(text), filename: `${name}.pdf` };
