@@ -5,22 +5,32 @@
   const MERGE_MAX = 12;
 
   const fileInput = document.querySelector("#converter-file");
+  const fileList = document.querySelector("#converter-file-list");
   const fileNote = document.querySelector("#converter-file-note");
   const targetsEl = document.querySelector("#converter-targets");
   const warnEl = document.querySelector("#converter-warn");
+  const goWrap = document.querySelector("#converter-go-wrap");
+  const goBtn = document.querySelector("#converter-go");
+  const clearBtn = document.querySelector("#converter-clear");
   const statusEl = document.querySelector("#converter-status");
   const mergeInput = document.querySelector("#converter-merge");
+  const mergeList = document.querySelector("#converter-merge-list");
   const mergeBtn = document.querySelector("#converter-merge-go");
   const mergeNote = document.querySelector("#converter-merge-note");
   const textArea = document.querySelector("#converter-text");
   const textPdfBtn = document.querySelector("#converter-text-pdf");
   const pdfTextInput = document.querySelector("#converter-pdf-text");
+  const pdfTextList = document.querySelector("#converter-pdf-text-list");
   const extractBtn = document.querySelector("#converter-pdf-extract");
   const textOut = document.querySelector("#converter-text-out");
   const textDownload = document.querySelector("#converter-text-download");
   const textNote = document.querySelector("#converter-text-note");
 
   let current = null;
+  let selectedTargets = [];
+  let converting = false;
+  let mergeFiles = [];
+  let pdfTextFile = null;
   let extractedText = "";
   const webpOk = (() => {
     try {
@@ -71,6 +81,31 @@
     if (!el) return;
     el.textContent = message || "";
     el.classList.toggle("is-error", Boolean(isError && message));
+  }
+
+  function sameFile(a, b) {
+    return a && b && a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+  }
+
+  function renderFileList(listEl, files, onRemove) {
+    if (!listEl) return;
+    listEl.replaceChildren();
+    files.forEach((file, index) => {
+      const row = document.createElement("li");
+      row.className = "converter-file-row";
+      const name = document.createElement("span");
+      name.className = "converter-file-name";
+      name.textContent = file.name;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "converter-file-remove";
+      remove.textContent = "Remove";
+      remove.setAttribute("aria-label", `Remove ${file.name}`);
+      remove.addEventListener("click", () => onRemove(index));
+      row.append(name, remove);
+      listEl.appendChild(row);
+    });
+    listEl.hidden = !files.length;
   }
 
   function baseName(name) {
@@ -1332,37 +1367,35 @@
     throw new Error("That conversion is not available for this file.");
   }
 
-  function renderTargets(info) {
-    targetsEl.replaceChildren();
-    const list = targetsFor(info.kind);
-    if (!list.length) {
-      targetsEl.hidden = true;
-      warnEl.hidden = true;
-      return;
-    }
-    list.forEach((item) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "converter-target";
-      button.dataset.target = item.id;
-      button.textContent = item.label;
-      if (item.note) button.title = item.note;
-      button.addEventListener("click", async () => {
-        try {
-          if (item.note) {
-            warnEl.hidden = false;
-            warnEl.textContent = item.note;
-          }
-          const result = await convertCurrent(item.id);
-          downloadBlob(result.blob, result.filename);
-          setStatus(statusEl, `Downloaded ${result.filename}.`);
-        } catch (error) {
-          setStatus(statusEl, error.message || "The conversion failed.", true);
-        }
-      });
-      targetsEl.appendChild(button);
+  function selectedItems() {
+    if (!current) return [];
+    return targetsFor(current.kind).filter((item) => selectedTargets.includes(item.id));
+  }
+
+  function syncConvertButton() {
+    if (!goBtn || !goWrap) return;
+    const ready = Boolean(current && selectedTargets.length && !converting);
+    goWrap.hidden = !current || !targetsFor(current.kind).length;
+    goBtn.disabled = !ready;
+    if (clearBtn) clearBtn.disabled = !current || !selectedTargets.length || converting;
+    targetsEl.querySelectorAll(".converter-target").forEach((button) => {
+      button.disabled = converting;
     });
-    const notes = list.filter((item) => item.note).map((item) => `${item.label}: ${item.note}`);
+  }
+
+  function clearSelection() {
+    if (converting) return;
+    selectedTargets = [];
+    targetsEl.querySelectorAll(".converter-target").forEach((button) => {
+      button.setAttribute("aria-pressed", "false");
+    });
+    renderWarnings();
+    syncConvertButton();
+    setStatus(statusEl, "");
+  }
+
+  function renderWarnings() {
+    const notes = selectedItems().filter((item) => item.note).map((item) => `${item.label}: ${item.note}`);
     if (notes.length) {
       warnEl.hidden = false;
       warnEl.replaceChildren();
@@ -1376,7 +1409,77 @@
       warnEl.hidden = true;
       warnEl.replaceChildren();
     }
+  }
+
+  function renderTargets(info) {
+    targetsEl.replaceChildren();
+    selectedTargets = [];
+    const list = targetsFor(info.kind);
+    if (!list.length) {
+      targetsEl.hidden = true;
+      warnEl.hidden = true;
+      syncConvertButton();
+      return;
+    }
+    list.forEach((item) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "converter-target";
+      button.dataset.target = item.id;
+      button.textContent = item.label;
+      button.setAttribute("aria-pressed", "false");
+      if (item.note) button.title = item.note;
+      button.addEventListener("click", () => {
+        const on = button.getAttribute("aria-pressed") === "true";
+        button.setAttribute("aria-pressed", on ? "false" : "true");
+        selectedTargets = [...targetsEl.querySelectorAll('.converter-target[aria-pressed="true"]')].map((el) => el.dataset.target);
+        renderWarnings();
+        syncConvertButton();
+        setStatus(statusEl, "");
+      });
+      targetsEl.appendChild(button);
+    });
+    renderWarnings();
     targetsEl.hidden = false;
+    syncConvertButton();
+  }
+
+  async function convertSelected() {
+    if (!current || converting) return;
+    const chosen = selectedItems();
+    if (!chosen.length) {
+      setStatus(statusEl, "Pick at least one type, then click Convert.", true);
+      return;
+    }
+    converting = true;
+    syncConvertButton();
+    setStatus(statusEl, "Converting…");
+    try {
+      const results = [];
+      for (let i = 0; i < chosen.length; i += 1) {
+        results.push(await convertCurrent(chosen[i].id));
+      }
+      if (results.length === 1) {
+        downloadBlob(results[0].blob, results[0].filename);
+        setStatus(statusEl, `Downloaded ${results[0].filename}.`);
+      } else {
+        const entries = [];
+        for (let i = 0; i < results.length; i += 1) {
+          entries.push({
+            name: results[i].filename,
+            data: new Uint8Array(await results[i].blob.arrayBuffer()),
+          });
+        }
+        const zipName = `${baseName(current.file.name)}-converted.zip`;
+        downloadBlob(zipStore(entries), zipName);
+        setStatus(statusEl, `Downloaded ${zipName}.`);
+      }
+    } catch (error) {
+      setStatus(statusEl, error.message || "The conversion failed.", true);
+    } finally {
+      converting = false;
+      syncConvertButton();
+    }
   }
 
   async function readChosenFile(file) {
@@ -1396,30 +1499,126 @@
     };
   }
 
+  function resetConvertFile() {
+    current = null;
+    selectedTargets = [];
+    if (fileInput) fileInput.value = "";
+    renderFileList(fileList, [], () => {});
+    targetsEl.hidden = true;
+    targetsEl.replaceChildren();
+    warnEl.hidden = true;
+    warnEl.replaceChildren();
+    fileNote.hidden = true;
+    fileNote.textContent = "";
+    syncConvertButton();
+    setStatus(statusEl, "");
+  }
+
+  async function loadConvertFile(file) {
+    current = null;
+    selectedTargets = [];
+    targetsEl.hidden = true;
+    warnEl.hidden = true;
+    syncConvertButton();
+    setStatus(statusEl, "");
+    if (!file) {
+      renderFileList(fileList, [], () => {});
+      fileNote.hidden = true;
+      return;
+    }
+    renderFileList(fileList, [file], () => resetConvertFile());
+    try {
+      current = await readChosenFile(file);
+      const label = TYPE_LABEL[current.kind] || current.kind;
+      const macro = current.hasMacro ? " Embedded macros are left out of the conversion." : "";
+      fileNote.hidden = false;
+      fileNote.textContent = `${file.name} is ${label}. Only types this file can become are listed.${macro}`;
+      if (!targetsFor(current.kind).length) {
+        setStatus(statusEl, "No conversion is available for this file.", true);
+      } else renderTargets(current);
+    } catch (error) {
+      fileNote.hidden = false;
+      fileNote.textContent = error.message || "That file could not be read.";
+      setStatus(statusEl, error.message || "That file could not be read.", true);
+      syncConvertButton();
+    }
+  }
+
+  function renderMergeFiles() {
+    renderFileList(mergeList, mergeFiles, (index) => {
+      mergeFiles.splice(index, 1);
+      if (mergeInput) mergeInput.value = "";
+      renderMergeFiles();
+      setStatus(mergeNote, "");
+    });
+  }
+
+  async function addMergeFiles(files) {
+    const incoming = [...files];
+    if (mergeInput) mergeInput.value = "";
+    let problem = "";
+    for (let i = 0; i < incoming.length; i += 1) {
+      const file = incoming[i];
+      if (mergeFiles.some((existing) => sameFile(existing, file))) continue;
+      if (mergeFiles.length >= MERGE_MAX) {
+        problem = "Combine at most 12 PDFs at a time.";
+        break;
+      }
+      if (file.size > MAX_BYTES) {
+        problem = `${file.name} is larger than 40 MB.`;
+        continue;
+      }
+      const buf = new Uint8Array(await file.arrayBuffer());
+      if (ascii(buf, 0, 5) !== "%PDF-") {
+        problem = `${file.name} is not a PDF.`;
+        continue;
+      }
+      mergeFiles.push(file);
+    }
+    renderMergeFiles();
+    setStatus(mergeNote, problem, Boolean(problem));
+  }
+
+  function renderPdfTextFile() {
+    renderFileList(pdfTextList, pdfTextFile ? [pdfTextFile] : [], () => {
+      pdfTextFile = null;
+      if (pdfTextInput) pdfTextInput.value = "";
+      extractedText = "";
+      if (textOut) {
+        textOut.hidden = true;
+        textOut.textContent = "";
+      }
+      if (textDownload) textDownload.hidden = true;
+      renderPdfTextFile();
+      setStatus(textNote, "");
+    });
+  }
+
   if (fileInput) {
     fileInput.addEventListener("change", async () => {
-      current = null;
-      targetsEl.hidden = true;
-      warnEl.hidden = true;
-      setStatus(statusEl, "");
       const file = fileInput.files && fileInput.files[0];
-      if (!file) {
-        fileNote.hidden = true;
-        return;
-      }
+      await loadConvertFile(file);
+    });
+  }
+
+  if (goBtn) {
+    goBtn.addEventListener("click", () => {
+      convertSelected();
+    });
+  }
+
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      clearSelection();
+    });
+  }
+
+  if (mergeInput) {
+    mergeInput.addEventListener("change", async () => {
       try {
-        current = await readChosenFile(file);
-        const label = TYPE_LABEL[current.kind] || current.kind;
-        const macro = current.hasMacro ? " Embedded macros are left out of the conversion." : "";
-        fileNote.hidden = false;
-        fileNote.textContent = `${file.name} is ${label}. Only types this file can become are listed.${macro}`;
-        if (!targetsFor(current.kind).length) {
-          setStatus(statusEl, "No conversion is available for this file.", true);
-        } else renderTargets(current);
+        await addMergeFiles(mergeInput.files || []);
       } catch (error) {
-        fileNote.hidden = false;
-        fileNote.textContent = error.message || "That file could not be read.";
-        setStatus(statusEl, error.message || "That file could not be read.", true);
+        setStatus(mergeNote, error.message || "Those PDFs could not be read.", true);
       }
     });
   }
@@ -1427,15 +1626,14 @@
   if (mergeBtn) {
     mergeBtn.addEventListener("click", async () => {
       try {
-        const files = [...(mergeInput.files || [])];
-        if (files.length < 2) throw new Error("Pick at least two PDF files.");
-        if (files.length > MERGE_MAX) throw new Error("Combine at most 12 PDFs at a time.");
+        if (mergeFiles.length < 2) throw new Error("Pick at least two PDF files.");
+        if (mergeFiles.length > MERGE_MAX) throw new Error("Combine at most 12 PDFs at a time.");
         setStatus(mergeNote, "Combining…");
         const buffers = [];
-        for (let i = 0; i < files.length; i += 1) {
-          if (files[i].size > MAX_BYTES) throw new Error("Each PDF must be 40 MB or smaller.");
-          const buf = new Uint8Array(await files[i].arrayBuffer());
-          if (ascii(buf, 0, 5) !== "%PDF-") throw new Error(`${files[i].name} is not a PDF.`);
+        for (let i = 0; i < mergeFiles.length; i += 1) {
+          if (mergeFiles[i].size > MAX_BYTES) throw new Error("Each PDF must be 40 MB or smaller.");
+          const buf = new Uint8Array(await mergeFiles[i].arrayBuffer());
+          if (ascii(buf, 0, 5) !== "%PDF-") throw new Error(`${mergeFiles[i].name} is not a PDF.`);
           buffers.push(buf);
         }
         const blob = await mergePdfs(buffers);
@@ -1462,10 +1660,24 @@
     });
   }
 
+  if (pdfTextInput) {
+    pdfTextInput.addEventListener("change", () => {
+      pdfTextFile = (pdfTextInput.files && pdfTextInput.files[0]) || null;
+      extractedText = "";
+      if (textOut) {
+        textOut.hidden = true;
+        textOut.textContent = "";
+      }
+      if (textDownload) textDownload.hidden = true;
+      renderPdfTextFile();
+      setStatus(textNote, "");
+    });
+  }
+
   if (extractBtn) {
     extractBtn.addEventListener("click", async () => {
       try {
-        const file = pdfTextInput.files && pdfTextInput.files[0];
+        const file = pdfTextFile;
         if (!file) throw new Error("Choose a PDF first.");
         if (file.size > MAX_BYTES) throw new Error("That file is larger than 40 MB.");
         const buf = new Uint8Array(await file.arrayBuffer());
