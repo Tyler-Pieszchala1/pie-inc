@@ -13,10 +13,11 @@ import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-from launch_cache import fetch_json, read_launches_file
+from launch_cache import _mirror_shared_json, fetch_json, read_launches_file
 
 ROOT = Path(__file__).resolve().parent
 CATALOG_JSON = ROOT / "catalog.json"
+PUBLIC_CATALOG_JSON = ROOT / "public" / "catalog.json"
 CATALOG_REFRESH_SECONDS = 24 * 60 * 60
 PAGE_LIMIT = 100
 PAGE_PAUSE_SECONDS = 0.4
@@ -204,8 +205,9 @@ def write_catalog_file(payload, path=None):
         "missions": payload.get("missions") or [],
         "refresh": payload.get("refresh") or {},
     }
-    text = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
-    target.write_text(text + "\n", encoding="utf-8")
+    text = json.dumps(body, separators=(",", ":"), ensure_ascii=False) + "\n"
+    target.write_text(text, encoding="utf-8")
+    _mirror_shared_json(target, text, CATALOG_JSON, PUBLIC_CATALOG_JSON)
     return body
 
 

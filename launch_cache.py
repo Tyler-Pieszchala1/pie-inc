@@ -23,6 +23,9 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent
 LAUNCHES_JSON = ROOT / "launches.json"
+# Hosted static files live in public/. Keep the root copy so GitHub raw
+# main/launches.json stays the live mirror the current published page reads.
+PUBLIC_LAUNCHES_JSON = ROOT / "public" / "launches.json"
 # mode=detailed includes vidURLs, infoURLs, and rocket info_url / wiki_url.
 # mode=normal omits those keys, so the saved list would never have watch links.
 UPCOMING_API = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=detailed"
@@ -322,9 +325,27 @@ def write_launches_file(payload, path=None):
         "launches": payload.get("launches") or [],
         "pastError": bool(payload.get("pastError")),
     }
-    text = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
-    target.write_text(text + "\n", encoding="utf-8")
+    text = json.dumps(body, separators=(",", ":"), ensure_ascii=False) + "\n"
+    target.write_text(text, encoding="utf-8")
+    _mirror_shared_json(target, text, LAUNCHES_JSON, PUBLIC_LAUNCHES_JSON)
     return body
+
+
+def _mirror_shared_json(target, text, root_path, public_path):
+    """Keep the GitHub raw copy and the published public/ copy in sync."""
+    try:
+        resolved = Path(target).resolve()
+    except OSError:
+        return
+    mirrors = []
+    if resolved == root_path.resolve():
+        mirrors.append(public_path)
+    elif resolved == public_path.resolve():
+        mirrors.append(root_path)
+    for mirror in mirrors:
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        if mirror.resolve() != resolved:
+            mirror.write_text(text, encoding="utf-8")
 
 
 def parse_net_ms(value):
