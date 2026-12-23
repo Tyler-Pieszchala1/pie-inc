@@ -35,12 +35,26 @@ CACHE_SECONDS = 600
 HOT_CACHE_SECONDS = 60
 cache = {"at": 0.0, "payload": None, "retry_at": 0.0}
 fetch_lock = threading.Lock()
-PAGES = ("index.html", "boot.js", "script.js", "grades.js", "styles.css")
+PAGES = (
+    "index.html",
+    "boot.js",
+    "script.js",
+    "grades.js",
+    "converter.js",
+    "pdf-lib.min.js",
+    "pdf.min.js",
+    "pdf.worker.min.js",
+    "styles.css",
+)
 PAGE_TYPES = {
     "index.html": "text/html; charset=utf-8",
     "boot.js": "text/javascript; charset=utf-8",
     "script.js": "text/javascript; charset=utf-8",
     "grades.js": "text/javascript; charset=utf-8",
+    "converter.js": "text/javascript; charset=utf-8",
+    "pdf-lib.min.js": "text/javascript; charset=utf-8",
+    "pdf.min.js": "text/javascript; charset=utf-8",
+    "pdf.worker.min.js": "text/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
     "favicon.ico": "image/x-icon",
     "apple-touch-icon.png": "image/png",
@@ -60,10 +74,12 @@ LAUNCH_MAX_PER_MINUTE = 30
 SECURITY_HEADERS = (
     ("Content-Security-Policy",
      "default-src 'self'; "
-     "img-src 'self' data: https:; "
+     "img-src 'self' data: blob: https:; "
+     "media-src 'self' blob:; "
+     "worker-src 'self'; "
      "style-src 'self'; "
      "script-src 'self'; "
-     "connect-src 'self' https://ll.thespacedevs.com https://raw.githubusercontent.com; "
+     "connect-src 'self' blob: https://ll.thespacedevs.com https://raw.githubusercontent.com; "
      "frame-ancestors 'none'; "
      "base-uri 'self'; "
      "form-action 'self'"),

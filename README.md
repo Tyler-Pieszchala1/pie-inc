@@ -7,7 +7,7 @@ Pie Inc. is building an all-in-one app where users pick the tools they want. The
 - Rocket launch tracker (live now): upcoming, in-flight, and recent launches, with countdowns and space news coming next
 - Grade helper (live now): enter scores and weights to see your current grade and what you need on the final
 - Tutor assistant: step-by-step help with math, physics, and engineering homework
-- File converter: change files like JPEG or PNG to PDF right in the browser
+- File converter: change files in the browser, combine PDFs, and turn text into PDF or PDF into text. Files are not uploaded.
 - Pick-and-choose dashboard so each user turns on only the tools they want
 - Pie Inc. branding and a custom domain
 
@@ -49,6 +49,7 @@ python3 refresh_catalog.py --if-stale
 ## Tech
 
 - HTML, CSS, and JavaScript for the page in `public/`
+- Vendored `pdf-lib` and PDF.js in `public/` so PDF merge, PDF writing, and PDF text extraction stay in the browser. PDF.js is Apache-2.0; pdf-lib is MIT.
 - Shared `launches.json` and `catalog.json` for the hosted static app, with matching GitHub raw copies at the repo root
 - A small Python server for local `/api/launches` and map proxying
 - [Launch Library 2](https://thespacedevs.com/) as the upstream source

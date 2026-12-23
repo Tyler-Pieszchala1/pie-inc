@@ -3583,17 +3583,19 @@ function scheduleRefresh(continueExisting) {
 const brandName = document.querySelector("#brand-name");
 const sliceRockets = document.querySelector("#slice-hit");
 const sliceGrades = document.querySelector("#slice-grades-hit");
+const sliceConverter = document.querySelector("#slice-converter-hit");
 let roomStarted = false;
 
 function roomTitle(room) {
   if (room === "rockets") return "Launches";
   if (room === "grades") return "Grades";
+  if (room === "converter") return "Converter";
   return "Pie Inc.";
 }
 
 function roomFromHash() {
   const hash = (location.hash || "").replace(/^#/, "");
-  return hash === "rockets" || hash === "grades" ? hash : "home";
+  return hash === "rockets" || hash === "grades" || hash === "converter" ? hash : "home";
 }
 
 function roomUrl(room) {
@@ -3601,7 +3603,7 @@ function roomUrl(room) {
 }
 
 function showRoom(room, options) {
-  const next = room === "rockets" || room === "grades" ? room : "home";
+  const next = room === "rockets" || room === "grades" || room === "converter" ? room : "home";
   const fromHistory = Boolean(options && options.fromHistory);
   document.documentElement.dataset.room = next;
   brandName.textContent = roomTitle(next);
@@ -3619,7 +3621,8 @@ function showRoom(room, options) {
     placeMission(missionNow);
   }
   if (next === "home") {
-    const slice = document.documentElement.dataset.lastSlice === "grades" ? sliceGrades : sliceRockets;
+    const last = document.documentElement.dataset.lastSlice;
+    const slice = last === "grades" ? sliceGrades : last === "converter" ? sliceConverter : sliceRockets;
     if (options && options.restoreFocus && slice) slice.focus();
   } else {
     document.documentElement.dataset.lastSlice = next;
@@ -3634,7 +3637,8 @@ const homePieWrap = document.querySelector(".home-pie-wrap");
 const homeNoteRest = homeNote.textContent;
 const rocketsNote = "Launch times, the rocket, and how the flight is going.";
 const gradesNote = "Scores, weights, and what you need on the final.";
-const tipLabels = { rockets: "Rockets", grades: "Grades" };
+const converterNote = "Change a file in this browser, then download it.";
+const tipLabels = { rockets: "Rockets", grades: "Grades", converter: "Converter" };
 let sliceHint = "";
 
 function placeHomeTip(clientX, clientY) {
@@ -3648,6 +3652,7 @@ function showSliceNote(kind, point) {
   sliceHint = kind || "";
   if (sliceHint === "rockets") homeNote.textContent = rocketsNote;
   else if (sliceHint === "grades") homeNote.textContent = gradesNote;
+  else if (sliceHint === "converter") homeNote.textContent = converterNote;
   else homeNote.textContent = homeNoteRest;
 
   if (!homeTip) return;
@@ -3676,7 +3681,9 @@ function bindSlice(el, room, kind) {
     const box = (pie || el).getBoundingClientRect();
     const point = kind === "grades"
       ? { clientX: box.left + box.width * 0.78, clientY: box.top + box.height * 0.48 }
-      : { clientX: box.left + box.width * 0.68, clientY: box.top + box.height * 0.22 };
+      : kind === "converter"
+        ? { clientX: box.left + box.width * 0.68, clientY: box.top + box.height * 0.78 }
+        : { clientX: box.left + box.width * 0.68, clientY: box.top + box.height * 0.22 };
     showSliceNote(kind, point);
   });
   el.addEventListener("blur", () => showSliceNote(""));
@@ -3690,6 +3697,7 @@ function bindSlice(el, room, kind) {
 
 bindSlice(sliceRockets, "rockets", "rockets");
 bindSlice(sliceGrades, "grades", "grades");
+if (sliceConverter) bindSlice(sliceConverter, "converter", "converter");
 document.querySelector("#brand").addEventListener("click", () => {
   if (document.documentElement.dataset.room !== "home") showRoom("home", { restoreFocus: true });
 });
