@@ -30,6 +30,7 @@ from launch_cache import (
 )
 
 ROOT = Path(__file__).resolve().parent
+PUBLIC = ROOT / "public"
 CACHE_SECONDS = 600
 HOT_CACHE_SECONDS = 60
 cache = {"at": 0.0, "payload": None, "retry_at": 0.0}
@@ -128,8 +129,18 @@ def remember_saved(payload):
         print(f"could not save launch list: {error}", flush=True)
 
 
+def static_path(name):
+    """Page files live in public/. JSON may also exist at the repo root."""
+    public_path = PUBLIC / name
+    if public_path.is_file():
+        return public_path
+    if name in ("launches.json", "catalog.json"):
+        return ROOT / name
+    return public_path
+
+
 def read_page(name):
-    path = ROOT / name
+    path = static_path(name)
     last_error = None
     for _ in range(6):
         try:
@@ -273,7 +284,7 @@ def read_limited(response, limit):
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=str(ROOT), **kwargs)
+        super().__init__(*args, directory=str(PUBLIC), **kwargs)
 
     def end_headers(self):
         for header, value in SECURITY_HEADERS:

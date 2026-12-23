@@ -27,6 +27,8 @@ python3 -m pip install certifi
 
 ## Launch list cache
 
+Visitor files live in `public/`. The published host serves that folder only, so local Python sources and the refresh workflow stay off the live site. `launches.json` and `catalog.json` are also kept at the repo root so GitHub raw `main/launches.json` and `main/catalog.json` stay the mirrors the current live page already reads. Refreshes write both copies.
+
 Live Rockets reads a shared `launches.json` refreshed from [Launch Library 2](https://thespacedevs.com/) `mode=detailed` on a hybrid schedule, so the saved list can include webcast, YouTube, and rocket website links when Launch Library provides them:
 
 - About every **20 minutes** for the full list
@@ -46,7 +48,7 @@ python3 refresh_catalog.py --if-stale
 
 ## Tech
 
-- HTML, CSS, and JavaScript for the page
-- Shared `launches.json` and `catalog.json` for the hosted static app
+- HTML, CSS, and JavaScript for the page in `public/`
+- Shared `launches.json` and `catalog.json` for the hosted static app, with matching GitHub raw copies at the repo root
 - A small Python server for local `/api/launches` and map proxying
 - [Launch Library 2](https://thespacedevs.com/) as the upstream source
