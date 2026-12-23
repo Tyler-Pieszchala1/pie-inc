@@ -500,7 +500,7 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .grades-layout { grid-template-columns: 1fr; }
   .grades-result { position: static; }
 }
-#converter { padding: 0.9rem 0 2.4rem; }
+#converter { padding: 0.9rem 0 2.4rem; scroll-margin-top: var(--shell-banner-offset); }
 .converter-intro h1 { max-width: 12ch; margin-top: 0.25rem; font-size: clamp(2.2rem, 5vw, 3.4rem); }
 .converter-lead, .converter-hint, .converter-note, .converter-warn, .converter-status { max-width: 40rem; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; }
 .converter-lead { margin: 0.55rem 0 0; font-size: 0.98rem; }
@@ -522,13 +522,13 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .converter-note, .converter-warn, .converter-status { margin: 0.65rem 0 0; font-size: 0.88rem; }
 .converter-warn { color: var(--amber); display: grid; gap: 0.25rem; }
 .converter-warn-line { display: block; }
-.converter-status.is-error { color: var(--hold); }
+.converter-note.is-error, .converter-status.is-error { color: var(--hold); }
 .converter-targets { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.8rem 0 0; }
 .converter-target { border: 1px solid var(--line); border-radius: 999px; padding: 0.4rem 0.8rem; background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.86rem; cursor: pointer; }
 .converter-target:hover { border-color: var(--ink); }
 .converter-target[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .converter-target:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
-#converter-go:disabled, #converter-clear:disabled { opacity: 0.4; cursor: default; }
+#converter-go:disabled, #converter-clear:disabled, #converter-merge-go:disabled { opacity: 0.4; cursor: default; }
 .converter-clear { border: 1px solid var(--line); border-radius: 999px; padding: 0.7rem 1rem; background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; font-weight: 600; cursor: pointer; }
 .converter-clear:hover { border-color: var(--ink); }
 .converter-clear:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }

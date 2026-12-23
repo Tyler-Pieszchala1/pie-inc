@@ -472,12 +472,16 @@
         <span>File</span>
         <input id="converter-file" type="file">
       </label>
+      <p class="converter-hint" id="converter-size-limit">Most files can be 40 MB. Video can be 200 MB.</p>
       <ul class="converter-files" id="converter-file-list" hidden></ul>
       <p class="converter-note" id="converter-file-note" hidden></p>
       <label class="converter-file" id="converter-inner-wrap" hidden>
         <span id="converter-inner-label">Item</span>
         <select id="converter-inner"></select>
       </label>
+      <div class="converter-actions" id="converter-archive-back-wrap" hidden>
+        <button class="details" id="converter-archive-back" type="button">Back to archive</button>
+      </div>
       <div class="converter-targets" id="converter-targets" hidden></div>
       <p class="converter-warn" id="converter-warn" hidden></p>
       <div class="converter-actions" id="converter-go-wrap" hidden>
@@ -489,14 +493,14 @@
 
     <section class="converter-card" aria-labelledby="converter-merge-heading">
       <h2 id="converter-merge-heading">Combine PDFs</h2>
-      <p class="converter-hint">A file merger.</p>
+      <p class="converter-hint">Pick at least two PDFs, in the order they should appear, at most 12. Each PDF can be 40 MB. Choose Files adds more.</p>
       <label class="converter-file">
-        <span>PDFs</span>
+        <span id="converter-merge-label">PDFs</span>
         <input id="converter-merge" type="file" accept="application/pdf,.pdf" multiple>
       </label>
       <ul class="converter-files" id="converter-merge-list" hidden></ul>
       <div class="converter-actions">
-        <button class="watch" id="converter-merge-go" type="button">Combine and download</button>
+        <button class="watch" id="converter-merge-go" type="button" disabled>Combine and download</button>
       </div>
       <p class="converter-status" id="converter-merge-note" role="status"></p>
     </section>
