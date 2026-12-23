@@ -493,11 +493,12 @@
 
     <section class="converter-card" aria-labelledby="converter-merge-heading">
       <h2 id="converter-merge-heading">Combine PDFs</h2>
-      <p class="converter-hint">Pick at least two PDFs, in the order they should appear, at most 12. Each PDF can be 40 MB. Choose Files adds more.</p>
+      <p class="converter-hint">A file merger.</p>
       <label class="converter-file">
         <span id="converter-merge-label">PDFs</span>
         <input id="converter-merge" type="file" accept="application/pdf,.pdf" multiple>
       </label>
+      <p class="converter-hint" id="converter-merge-limit">At least two PDFs, at most 12. Each PDF can be 40 MB.</p>
       <ul class="converter-files" id="converter-merge-list" hidden></ul>
       <div class="converter-actions">
         <button class="watch" id="converter-merge-go" type="button" disabled>Combine and download</button>
