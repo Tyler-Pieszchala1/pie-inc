@@ -11,7 +11,7 @@
 </head>
 <body>
   <noscript>
-    <p class="noscript-note">Pie Inc. needs JavaScript for the pie, Rockets, and Grades.</p>
+    <p class="noscript-note">Pie Inc. needs JavaScript for the pie, Rockets, Grades, and the converter.</p>
   </noscript>
   <header class="top">
     <button class="brand" id="brand" type="button">
@@ -34,17 +34,15 @@
   <section class="home" id="home">
     <h1 class="home-title">Pick a slice.</h1>
     <div class="home-pie-wrap">
-      <svg class="pie-svg" viewBox="0 0 200 200" aria-label="A pie. Rockets and grades are ready.">
+      <svg class="pie-svg" viewBox="0 0 200 200" aria-label="A pie. Rockets, grades, and converter are ready.">
         <!-- Black underlay: revealed when a ready slice pie-cuts out -->
         <circle class="pie-gap" cx="100" cy="100" r="78"/>
         <g class="pie-base">
-          <path d="M 100 100 L 167.55 139 A 78 78 0 0 1 100 178 Z"/>
           <path d="M 100 100 L 100 178 A 78 78 0 0 1 32.45 139 Z"/>
           <path d="M 100 100 L 32.45 139 A 78 78 0 0 1 32.45 61 Z"/>
           <path d="M 100 100 L 32.45 61 A 78 78 0 0 1 100 22 Z"/>
         </g>
         <g class="pie-edge">
-          <path d="M 167.55 139 A 78 78 0 0 1 100 178"/>
           <path d="M 100 178 A 78 78 0 0 1 32.45 139"/>
           <path d="M 32.45 139 A 78 78 0 0 1 32.45 61"/>
           <path d="M 32.45 61 A 78 78 0 0 1 100 22"/>
@@ -55,6 +53,9 @@
         </g>
         <g id="slice-grades-tan">
           <path class="pie-base" d="M 100 100 L 167.55 61 A 78 78 0 0 1 167.55 139 Z"/>
+        </g>
+        <g id="slice-converter-tan">
+          <path class="pie-base" d="M 100 100 L 167.55 139 A 78 78 0 0 1 100 178 Z"/>
         </g>
         <g id="slice-rockets">
           <path class="pie-ready" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>
@@ -76,6 +77,15 @@
             <line x1="-3.5" y1="4" x2="1.5" y2="4"/>
           </g>
         </g>
+        <g id="slice-converter">
+          <path class="pie-ready" d="M 100 100 L 167.55 139 A 78 78 0 0 1 100 178 Z"/>
+          <path class="pie-edge" d="M 167.55 139 A 78 78 0 0 1 100 178"/>
+          <g class="slice-mark slice-mark-converter" transform="translate(121.5 137) rotate(-30)">
+            <rect x="-8.5" y="-7" width="8" height="11" rx="1.1"/>
+            <rect x="-1.5" y="-4" width="8" height="11" rx="1.1"/>
+            <path d="M 7.2 -1.2 L 10.4 1.2 L 7.2 3.6 Z"/>
+          </g>
+        </g>
         <!-- Radials nudged to the outer crust rim (r≈82) so corners meet without a sharp notch -->
         <g class="pie-cuts" aria-hidden="true">
           <line x1="100" y1="100" x2="100" y2="18"/>
@@ -95,10 +105,15 @@
           <path class="slice-hit" transform="translate(10 0)" d="M 100 100 L 167.55 61 A 78 78 0 0 1 167.55 139 Z"/>
           <path class="slice-hit" transform="translate(26 0)" d="M 100 100 L 167.55 61 A 78 78 0 0 1 167.55 139 Z"/>
         </g>
+        <g id="slice-converter-hit" tabindex="0" role="button" aria-label="Converter" aria-describedby="home-tip">
+          <path class="slice-hit" d="M 100 100 L 167.55 139 A 78 78 0 0 1 100 178 Z"/>
+          <path class="slice-hit" transform="translate(6 10)" d="M 100 100 L 167.55 139 A 78 78 0 0 1 100 178 Z"/>
+          <path class="slice-hit" transform="translate(16 28)" d="M 100 100 L 167.55 139 A 78 78 0 0 1 100 178 Z"/>
+        </g>
       </svg>
       <p class="home-tip" id="home-tip" role="tooltip" hidden>Rockets</p>
     </div>
-    <p class="home-note" id="home-note">Rockets and Grades are ready. The rest of the pie can wait.</p>
+    <p class="home-note" id="home-note">Rockets, Grades, and Converter are ready. The rest of the pie can wait.</p>
   </section>
 
   <main id="tracker">
@@ -442,6 +457,62 @@
     </div>
   </main>
 
+  <main id="converter">
+    <section class="converter-intro">
+      <p class="eyebrow">File converter</p>
+      <h1>Change a file.</h1>
+      <p class="converter-lead">Pick a file and only the types it can become are shown. Conversion stays in this browser. Files are not uploaded or saved.</p>
+    </section>
+
+    <section class="converter-card" aria-labelledby="converter-pick-heading">
+      <h2 id="converter-pick-heading">Convert</h2>
+      <p class="converter-hint">The page checks the real file type, caps size at 40 MB, and strips camera metadata, scripts, and macros when it converts.</p>
+      <label class="converter-file">
+        <span>File</span>
+        <input id="converter-file" type="file">
+      </label>
+      <p class="converter-note" id="converter-file-note" hidden></p>
+      <div class="converter-targets" id="converter-targets" hidden></div>
+      <p class="converter-warn" id="converter-warn" hidden></p>
+      <p class="converter-status" id="converter-status" role="status"></p>
+    </section>
+
+    <section class="converter-card" aria-labelledby="converter-merge-heading">
+      <h2 id="converter-merge-heading">Combine PDFs</h2>
+      <p class="converter-hint">Pick two or more PDFs. They are joined in the order you chose them.</p>
+      <label class="converter-file">
+        <span>PDFs</span>
+        <input id="converter-merge" type="file" accept="application/pdf,.pdf" multiple>
+      </label>
+      <div class="converter-actions">
+        <button class="watch" id="converter-merge-go" type="button">Combine and download</button>
+      </div>
+      <p class="converter-status" id="converter-merge-note" role="status"></p>
+    </section>
+
+    <section class="converter-card" aria-labelledby="converter-text-heading">
+      <h2 id="converter-text-heading">Text and PDF</h2>
+      <p class="converter-hint">Paste text to make a PDF, or choose a PDF to extract its text. This is separate from the file converter above.</p>
+      <label class="converter-file">
+        <span>Text</span>
+        <textarea id="converter-text" rows="8" maxlength="200000" placeholder="Paste text here"></textarea>
+      </label>
+      <div class="converter-actions">
+        <button class="watch" id="converter-text-pdf" type="button">Make PDF</button>
+      </div>
+      <label class="converter-file">
+        <span>PDF</span>
+        <input id="converter-pdf-text" type="file" accept="application/pdf,.pdf">
+      </label>
+      <div class="converter-actions">
+        <button class="details" id="converter-pdf-extract" type="button">Extract text</button>
+        <button class="details" id="converter-text-download" type="button" hidden>Download text</button>
+      </div>
+      <pre class="converter-text-out" id="converter-text-out" hidden></pre>
+      <p class="converter-status" id="converter-text-note" role="status"></p>
+    </section>
+  </main>
+
   <footer id="launch-footer">
     <p>Times are shown in Eastern time and UTC. Launch times come from <a href="https://thespacedevs.com/" target="_blank" rel="noreferrer">Launch Library</a>.</p>
   </footer>
@@ -451,7 +522,10 @@
     <button class="details" id="favorites-preset-undo-action" type="button">Undo</button>
   </div>
 
+  <script src="pdf-lib.min.js"></script>
+  <script src="pdf.min.js"></script>
   <script src="script.js"></script>
   <script src="grades.js"></script>
+  <script src="converter.js"></script>
 </body>
 </html>

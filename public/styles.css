@@ -7,13 +7,15 @@ body { margin: 0px; min-height: 100vh; background: radial-gradient(ellipse at to
 a { color: inherit; }
 .top, main, footer, .home { width: min(980px, 100% - 2.5rem); margin-inline: auto; }
 /* Default hide rooms so a no-JS visit does not stack Rockets and Grades under the pie. */
-#tracker, #grades, #launch-footer { display: none; }
+#tracker, #grades, #converter, #launch-footer { display: none; }
 html[data-room="home"] #home { display: flex; }
-html[data-room="rockets"] #home, html[data-room="rockets"] #grades { display: none; }
+html[data-room="rockets"] #home, html[data-room="rockets"] #grades, html[data-room="rockets"] #converter { display: none; }
 html[data-room="rockets"] #tracker, html[data-room="rockets"] #launch-footer { display: block; }
-html[data-room="grades"] #home, html[data-room="grades"] #tracker, html[data-room="grades"] #launch-footer { display: none; }
+html[data-room="grades"] #home, html[data-room="grades"] #tracker, html[data-room="grades"] #converter, html[data-room="grades"] #launch-footer { display: none; }
 html[data-room="grades"] #grades { display: block; }
-html[data-room="home"] #status-line, html[data-room="grades"] #status-line { visibility: hidden; }
+html[data-room="converter"] #home, html[data-room="converter"] #tracker, html[data-room="converter"] #grades, html[data-room="converter"] #launch-footer { display: none; }
+html[data-room="converter"] #converter { display: block; }
+html[data-room="home"] #status-line, html[data-room="grades"] #status-line, html[data-room="converter"] #status-line { visibility: hidden; }
 html:not([data-room]) #status-line { visibility: hidden; }
 .top { position: sticky; top: 0; z-index: 9; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.4rem 0 0.75rem; background: var(--bg); border-bottom: 1px solid var(--line); }
 .noscript-note { width: min(980px, 100% - 2.5rem); margin: 0.85rem auto 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.9rem; }
@@ -47,7 +49,7 @@ g.pie-edge { pointer-events: none; }
 .slice-mark { pointer-events: none; }
 .slice-mark path { fill: var(--on-hold); }
 .slice-window { fill: var(--on-hold-ink); }
-#slice-tan, #slice-rockets, #slice-grades-tan, #slice-grades {
+#slice-tan, #slice-rockets, #slice-grades-tan, #slice-grades, #slice-converter-tan, #slice-converter {
   transform-box: view-box;
   transform-origin: 100px 100px;
   transition: transform 0.12s ease, filter 0.12s ease;
@@ -57,6 +59,7 @@ g.pie-edge { pointer-events: none; }
 .slice-hit { fill: transparent; cursor: pointer; }
 #slice-hit,
 #slice-grades-hit,
+#slice-converter-hit,
 .brand,
 .theme button {
   outline: none;
@@ -64,17 +67,20 @@ g.pie-edge { pointer-events: none; }
 }
 #slice-hit:focus,
 #slice-grades-hit:focus,
+#slice-converter-hit:focus,
 .brand:focus,
 .theme button:focus {
   outline: none;
 }
 #slice-hit:focus-visible,
-#slice-grades-hit:focus-visible {
+#slice-grades-hit:focus-visible,
+#slice-converter-hit:focus-visible {
   outline: none;
 }
 /* Focus ring rides with the lifted slice; hit copies stay unstroked. */
 .pie-svg:has(#slice-hit:focus-visible) #slice-rockets .pie-ready,
-.pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades .pie-ready {
+.pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades .pie-ready,
+.pie-svg:has(#slice-converter-hit:focus-visible) #slice-converter .pie-ready {
   stroke: var(--on-hold);
   stroke-width: 2.75;
   stroke-linejoin: round;
@@ -86,6 +92,7 @@ g.pie-edge { pointer-events: none; }
 }
 .slice-mark-grades rect { fill: var(--on-hold); }
 .slice-mark-grades line { stroke: var(--on-hold-ink); stroke-width: 1.6; stroke-linecap: round; }
+.slice-mark-converter rect, .slice-mark-converter path { fill: var(--on-hold); }
 /* Pie cut: fill + crust ride together along slice angle; black gap underneath */
 .pie-svg:has(#slice-hit:hover) #slice-tan,
 .pie-svg:has(#slice-hit:focus-visible) #slice-tan,
@@ -105,6 +112,16 @@ g.pie-edge { pointer-events: none; }
 }
 .pie-svg:has(#slice-grades-hit:hover) #slice-grades .pie-ready,
 .pie-svg:has(#slice-grades-hit:focus-visible) #slice-grades .pie-ready {
+  filter: drop-shadow(0 8px 12px color-mix(in srgb, var(--backdrop) 50%, transparent));
+}
+.pie-svg:has(#slice-converter-hit:hover) #slice-converter-tan,
+.pie-svg:has(#slice-converter-hit:focus-visible) #slice-converter-tan,
+.pie-svg:has(#slice-converter-hit:hover) #slice-converter,
+.pie-svg:has(#slice-converter-hit:focus-visible) #slice-converter {
+  transform: translate(7px, 12px);
+}
+.pie-svg:has(#slice-converter-hit:hover) #slice-converter .pie-ready,
+.pie-svg:has(#slice-converter-hit:focus-visible) #slice-converter .pie-ready {
   filter: drop-shadow(0 8px 12px color-mix(in srgb, var(--backdrop) 50%, transparent));
 }
 .home-tip {
@@ -131,7 +148,7 @@ g.pie-edge { pointer-events: none; }
 }
 .home-tip.is-on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  #slice-tan, #slice-rockets, #slice-grades-tan, #slice-grades {
+  #slice-tan, #slice-rockets, #slice-grades-tan, #slice-grades, #slice-converter-tan, #slice-converter {
     transition: none;
   }
   .home-tip { transition: none; }
@@ -482,6 +499,27 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .grades-layout { grid-template-columns: 1fr; }
   .grades-result { position: static; }
 }
+#converter { padding: 0.9rem 0 2.4rem; }
+.converter-intro h1 { max-width: 12ch; margin-top: 0.25rem; font-size: clamp(2.2rem, 5vw, 3.4rem); }
+.converter-lead, .converter-hint, .converter-note, .converter-warn, .converter-status { max-width: 40rem; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; }
+.converter-lead { margin: 0.55rem 0 0; font-size: 0.98rem; }
+.converter-card { margin: 1.15rem 0 0; padding: 0.95rem 1rem 1.05rem; border: 1px solid var(--line); border-radius: 1rem; background: color-mix(in srgb, var(--card) 82%, transparent); }
+.converter-card h2 { margin: 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+.converter-hint { margin: 0.45rem 0 0.75rem; font-size: 0.88rem; }
+.converter-file { display: grid; gap: 0.3rem; margin: 0.7rem 0 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.converter-file input, .converter-file textarea { width: 100%; border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.55rem 0.7rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; letter-spacing: 0; text-transform: none; }
+.converter-file textarea { resize: vertical; min-height: 8rem; line-height: 1.45; }
+.converter-file input:focus, .converter-file textarea:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
+.converter-note, .converter-warn, .converter-status { margin: 0.65rem 0 0; font-size: 0.88rem; }
+.converter-warn { color: var(--amber); display: grid; gap: 0.25rem; }
+.converter-warn-line { display: block; }
+.converter-status.is-error { color: var(--hold); }
+.converter-targets { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.8rem 0 0; }
+.converter-target { border: 1px solid var(--line); border-radius: 999px; padding: 0.4rem 0.8rem; background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.86rem; cursor: pointer; }
+.converter-target:hover { border-color: var(--ink); }
+.converter-target:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.converter-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; margin: 0.8rem 0 0; }
+.converter-text-out { margin: 0.8rem 0 0; padding: 0.75rem 0.85rem; border: 1px solid var(--line); border-radius: 0.8rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.9rem; white-space: pre-wrap; max-height: 18rem; overflow: auto; }
 @media (max-width: 760px) {
   .grades-item-cols { display: none; }
   .grade-item-row { grid-template-columns: 1fr 1fr; gap: 0.45rem; padding: 0.7rem 0; }
