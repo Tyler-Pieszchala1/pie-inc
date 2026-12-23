@@ -1527,5 +1527,6 @@
     epubText,
     findPreview,
     canvasFromRgba,
+    checkSize,
   };
 })();

@@ -41,6 +41,7 @@
   let current = null;
   let selectedTargets = [];
   let converting = false;
+  let convertLoadGen = 0;
   let mergeFiles = [];
   let pdfTextFile = null;
   let extractedText = "";
@@ -699,12 +700,17 @@
   function sanitizeSvg(text) {
     const doc = new DOMParser().parseFromString(String(text || ""), "image/svg+xml");
     if (doc.querySelector("parsererror")) throw new Error("This SVG could not be read.");
-    doc.querySelectorAll("script, foreignObject, iframe, object, embed").forEach((node) => node.remove());
+    doc.querySelectorAll("script, foreignObject, iframe, object, embed, style, set, animate, animateTransform, animateMotion, animateColor, discard, handler").forEach((node) => node.remove());
     doc.querySelectorAll("*").forEach((node) => {
       [...node.attributes].forEach((attr) => {
         const name = attr.name.toLowerCase();
         const value = String(attr.value || "");
-        if (name.startsWith("on") || /javascript:/i.test(value) || name === "href" && /^\s*javascript:/i.test(value)) {
+        if (
+          name.startsWith("on")
+          || name === "style" && /javascript:|expression\s*\(|url\s*\(\s*['"]?\s*javascript:/i.test(value)
+          || /javascript:/i.test(value)
+          || (name === "href" || name === "xlink:href") && /^\s*javascript:/i.test(value)
+        ) {
           node.removeAttribute(attr.name);
         }
       });
@@ -1433,17 +1439,79 @@
         .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
       const rows = [];
-      sheets.forEach((name) => {
-        const xml = new TextDecoder("utf-8").decode(files[name]);
-        xml.replace(/<c\b([^>]*)>([\s\S]*?)<\/c>/g, (_, attrs, inner) => {
-          const valueMatch = inner.match(/<v>([\s\S]*?)<\/v>/);
-          let value = valueMatch ? valueMatch[1] : xmlText(inner);
-          if (/t="s"/.test(attrs) && shared[Number(value)]) value = shared[Number(value)];
-          rows.push([value]);
+      const maxSheetRows = 20000;
+      const maxSheetCols = 256;
+      function colFromRef(ref) {
+        const match = String(ref || "").toUpperCase().match(/^([A-Z]+)/);
+        if (!match) return -1;
+        let n = 0;
+        for (let i = 0; i < match[1].length; i += 1) n = n * 26 + (match[1].charCodeAt(i) - 64);
+        return n - 1;
+      }
+      function cellValue(attrs, inner) {
+        const typeMatch = String(attrs || "").match(/\bt="([^"]*)"/);
+        const type = typeMatch ? typeMatch[1] : "";
+        if (type === "inlineStr") return xmlText(inner);
+        const valueMatch = String(inner || "").match(/<v\b[^>]*>([\s\S]*?)<\/v>/);
+        let value = valueMatch ? valueMatch[1] : xmlText(inner);
+        if (type === "s") {
+          const idx = Number(value);
+          value = shared[idx] != null ? shared[idx] : "";
+        }
+        return value;
+      }
+      function readSheetCells(fragment) {
+        const cells = [];
+        let autoCol = 0;
+        String(fragment || "").replace(/<(?:\w+:)?c\b([^>]*)\/>|<(?:\w+:)?c\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?c>/g, (_, emptyAttrs, attrs, inner) => {
+          const attr = emptyAttrs || attrs || "";
+          const refMatch = attr.match(/\br="([^"]+)"/);
+          const col = refMatch ? colFromRef(refMatch[1]) : autoCol;
+          autoCol = (col >= 0 ? col : autoCol) + 1;
+          if (col < 0 || col >= maxSheetCols) return "";
+          cells[col] = emptyAttrs != null && inner == null ? "" : cellValue(attr, inner || "");
           return "";
         });
+        if (!cells.length) return [];
+        const row = [];
+        for (let i = 0; i < cells.length; i += 1) row.push(cells[i] == null ? "" : cells[i]);
+        return row;
+      }
+      sheets.forEach((name) => {
+        const xml = new TextDecoder("utf-8").decode(files[name]);
+        let sheetRows = 0;
+        if (/<(?:\w+:)?row\b/.test(xml)) {
+          xml.replace(/<(?:\w+:)?row\b([^>]*)\/>|<(?:\w+:)?row\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?row>/g, (_, emptyAttrs, attrs, inner) => {
+            if (sheetRows >= maxSheetRows) return "";
+            const row = readSheetCells(inner || "");
+            if (row.some((value) => value !== "")) {
+              rows.push(row);
+              sheetRows += 1;
+            }
+            return "";
+          });
+        } else {
+          const grid = [];
+          xml.replace(/<(?:\w+:)?c\b([^>]*)\/>|<(?:\w+:)?c\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?c>/g, (_, emptyAttrs, attrs, inner) => {
+            const attr = emptyAttrs || attrs || "";
+            const refMatch = attr.match(/\br="([^"]+)"/);
+            const ref = refMatch ? refMatch[1] : "";
+            const col = colFromRef(ref);
+            const rowNum = Number((String(ref).match(/(\d+)$/) || [])[1] || 0);
+            if (col < 0 || col >= maxSheetCols || rowNum < 1 || rowNum > maxSheetRows) return "";
+            if (!grid[rowNum]) grid[rowNum] = [];
+            grid[rowNum][col] = emptyAttrs != null && inner == null ? "" : cellValue(attr, inner || "");
+            return "";
+          });
+          grid.forEach((row) => {
+            if (!row) return;
+            const filled = [];
+            for (let i = 0; i < row.length; i += 1) filled.push(row[i] == null ? "" : row[i]);
+            if (filled.some((value) => value !== "")) rows.push(filled);
+          });
+        }
       });
-      return { text: rows.map((row) => row[0]).join("\n"), rows };
+      return { text: rows.map((row) => row.join("\t")).join("\n"), rows };
     }
     throw new Error("This Office file could not be read.");
   }
@@ -1592,6 +1660,119 @@
     return canvas;
   }
 
+  function checkImageSize(width, height) {
+    if (window.PieFormats && typeof window.PieFormats.checkSize === "function") {
+      window.PieFormats.checkSize(width, height);
+      return;
+    }
+    if (!width || !height || width * height > 8192 * 8192) {
+      throw new Error("This image is too large for this page to decode.");
+    }
+  }
+
+  function u32beAt(buf, offset) {
+    return ((buf[offset] << 24) | (buf[offset + 1] << 16) | (buf[offset + 2] << 8) | buf[offset + 3]) >>> 0;
+  }
+
+  function heicDeclaredSize(buf) {
+    let found = null;
+    function walk(start, end) {
+      let offset = start;
+      while (offset + 8 <= end && offset + 8 <= buf.length) {
+        let size = u32beAt(buf, offset);
+        const type = ascii(buf, offset + 4, 4);
+        let header = 8;
+        if (size === 1) {
+          if (offset + 16 > end) break;
+          if (u32beAt(buf, offset + 8)) break;
+          size = u32beAt(buf, offset + 12);
+          header = 16;
+        } else if (size === 0) {
+          size = end - offset;
+        }
+        if (size < header || offset + size > end) break;
+        const content = offset + header;
+        const boxEnd = offset + size;
+        if (type === "meta") walk(content + 4, boxEnd);
+        else if (type === "iprp" || type === "ipco" || type === "moov" || type === "trak" || type === "mdia" || type === "minf" || type === "stbl") {
+          walk(content, boxEnd);
+        } else if (type === "ispe" && content + 12 <= boxEnd) {
+          const width = u32beAt(buf, content + 4);
+          const height = u32beAt(buf, content + 8);
+          checkImageSize(width, height);
+          if (!found || width * height > found.width * found.height) found = { width, height };
+        }
+        offset += size;
+      }
+    }
+    walk(0, buf.length);
+    return found;
+  }
+
+  function tiffDeclaredSize(page) {
+    const width = page && page.t256 ? page.t256[0] : page && page.width;
+    const height = page && page.t257 ? page.t257[0] : page && page.height;
+    checkImageSize(width, height);
+    return { width, height };
+  }
+
+  function inflatePakoLimited(src, maxOut) {
+    if (!window.pako || typeof window.pako.Inflate !== "function") {
+      throw new Error("The TIFF decoder did not load.");
+    }
+    const chunks = [];
+    let total = 0;
+    let overflow = false;
+    const inflator = new window.pako.Inflate({ chunkSize: 16 * 1024 });
+    inflator.onData = (chunk) => {
+      if (overflow) return;
+      if (total + chunk.length > maxOut) {
+        overflow = true;
+        throw new Error("This TIFF unpacks to more than the page allows.");
+      }
+      total += chunk.length;
+      chunks.push(chunk);
+    };
+    try {
+      inflator.push(src, true);
+    } catch (error) {
+      if (overflow || /unpacks to more/.test(error && error.message)) {
+        throw new Error("This TIFF unpacks to more than the page allows.");
+      }
+      throw error;
+    }
+    if (overflow || total > maxOut) throw new Error("This TIFF unpacks to more than the page allows.");
+    if (inflator.err) throw new Error("This TIFF file could not be decoded.");
+    const out = new Uint8Array(total);
+    let offset = 0;
+    chunks.forEach((chunk) => {
+      out.set(chunk, offset);
+      offset += chunk.length;
+    });
+    return out;
+  }
+
+  function installTiffInflateCap() {
+    if (!window.UTIF || !window.UTIF.decode || !window.pako || window.UTIF.decode._pieInflateCapped) return;
+    const decode = window.UTIF.decode;
+    const originalDecompress = decode._decompress;
+    let inflateBudget = MAX_BYTES;
+    window.pako.inflate = function cappedTiffInflate(src) {
+      return inflatePakoLimited(src, inflateBudget);
+    };
+    decode._decompress = function cappedDecompress(img, ifds, data, off, len, cmpr, tgt, toff, fo) {
+      const previous = inflateBudget;
+      const remaining = tgt && tgt.length ? Math.max(0, tgt.length - (toff || 0)) : 0;
+      inflateBudget = remaining;
+      try {
+        return originalDecompress.apply(this, arguments);
+      } finally {
+        inflateBudget = previous;
+      }
+    };
+    decode._pieInflateCapped = true;
+  }
+
   async function rasterCanvas(kind, buf, file) {
     const formats = window.PieFormats;
     if (["jpeg", "png", "webp", "gif", "bmp", "ico", "avif", "cur"].includes(kind)) {
@@ -1602,9 +1783,14 @@
       }
     }
     if (kind === "heic" || kind === "avif") {
+      const declared = heicDeclaredSize(buf);
+      if (declared) checkImageSize(declared.width, declared.height);
       try {
-        return canvasFromBitmap(await bitmapFromBlob(new Blob([buf], { type: kind === "heic" ? "image/heic" : "image/avif" })));
+        const bitmap = await bitmapFromBlob(new Blob([buf], { type: kind === "heic" ? "image/heic" : "image/avif" }));
+        checkImageSize(bitmap.width || bitmap.naturalWidth, bitmap.height || bitmap.naturalHeight);
+        return canvasFromBitmap(bitmap);
       } catch (error) {
+        if (/too large for this page/.test(error && error.message)) throw error;
         await loadScript("libheif.js");
         const factory = window.libheif;
         if (typeof factory !== "function") throw new Error("The HEIC decoder did not load.");
@@ -1615,6 +1801,7 @@
         const image = images[0];
         const width = image.get_width();
         const height = image.get_height();
+        checkImageSize(width, height);
         const canvas = fitCanvas(width, height);
         const rgba = await new Promise((resolve, reject) => {
           image.display({ data: new Uint8ClampedArray(width * height * 4), width, height }, (disp) => {
@@ -1637,8 +1824,10 @@
       await loadScript("pako.min.js");
       await loadScript("UTIF.js");
       if (!window.UTIF) throw new Error("The TIFF decoder did not load.");
+      installTiffInflateCap();
       const pages = window.UTIF.decode(buf);
       if (!pages.length) throw new Error("This TIFF file could not be decoded.");
+      tiffDeclaredSize(pages[0]);
       window.UTIF.decodeImage(buf, pages[0]);
       const rgba = window.UTIF.toRGBA8(pages[0]);
       return formats.canvasFromRgba(pages[0].width, pages[0].height, rgba);
@@ -1825,8 +2014,7 @@
       if (targetId === "pdf") return { blob: await textToPdf(text), filename: `${name}.pdf` };
       if (targetId === "csv" && extracted.rows) return { blob: new Blob([rowsToCsv(extracted.rows)], { type: "text/csv" }), filename: `${name}.csv` };
       if (targetId === "json" && extracted.rows) {
-        const payload = kind === "xlsx" || kind === "xlsm" ? extracted.rows.map((row) => row[0]) : extracted.rows;
-        return { blob: new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), filename: `${name}.json` };
+        return { blob: new Blob([JSON.stringify(extracted.rows, null, 2)], { type: "application/json" }), filename: `${name}.json` };
       }
     }
     if (kind === "doc" || kind === "xls" || kind === "ppt") {
@@ -2110,9 +2298,27 @@
     return isVideoKind(kind) ? "That file is larger than 200 MB." : "That file is larger than 40 MB.";
   }
 
+  function headerLooksLikeVideo(buf, filename) {
+    const lowerName = String(filename || "").toLowerCase();
+    if (ascii(buf, 0, 4) === "RIFF" && ascii(buf, 8, 4) === "AVI ") return true;
+    if (bytesStart(buf, [0x1a, 0x45, 0xdf, 0xa3])) return true;
+    if (looksTs(buf)) return true;
+    const brand = ftypBrand(buf);
+    if (!brand) return false;
+    if (/^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)/i.test(brand)) return false;
+    if (/^(avif|avis)/i.test(brand)) return false;
+    if (brand === "M4B " || brand === "M4A " || brand === "M4R " || lowerName.endsWith(".m4r") || lowerName.endsWith(".alac")) return false;
+    if (/^crx/i.test(brand) || brand === "crx ") return false;
+    return true;
+  }
+
   async function readChosenFile(file) {
     if (!file) return null;
     if (file.size > MAX_VIDEO_BYTES) throw new Error("That file is larger than 200 MB.");
+    if (file.size > MAX_BYTES) {
+      const head = new Uint8Array(await file.slice(0, Math.min(file.size, 64 * 1024)).arrayBuffer());
+      if (!headerLooksLikeVideo(head, file.name)) throw new Error("That file is larger than 40 MB.");
+    }
     const buf = new Uint8Array(await file.arrayBuffer());
     const detected = await detectType(buf, file.name);
     if (file.size > sizeLimitFor(detected.kind)) throw new Error(tooLargeMessage(detected.kind));
@@ -2190,7 +2396,12 @@
       const label = TYPE_LABEL[current.kind] || current.kind;
       fileNote.hidden = false;
       fileNote.textContent = `${nestedFile.name} from the archive is ${label}. Only types this file can become are listed.`;
-      showPickers(current);
+      try {
+        showPickers(current);
+      } catch (error) {
+        rejectLoadedFile(error.message || "That archive could not be listed.");
+        return;
+      }
       if (!targetsFor(current.kind).length) setStatus(statusEl, "This browser cannot convert that recognized file.", true);
       else renderTargets(current);
     } catch (error) {
@@ -2200,21 +2411,32 @@
 
   function showPickers(info) {
     hideInnerPicker();
-    try {
-      if (info.kind === "sqlite") {
-        const tables = window.PieFormats.sqliteTables(info.buf).map((item) => item.name);
-        fillInnerPicker("Table", tables, tables[0] || "");
-        info.picked = tables[0] || "";
-      } else if (ARCHIVE_KINDS.includes(info.kind) || info.kind === "gz" || info.kind === "cbz") {
-        const entries = safeArchiveEntries(archiveEntries(info.kind, info.buf, info.files, info.inner), info.nest);
-        fillInnerPicker("File inside", entries.map((entry) => entry.name), "");
-      }
-    } catch (error) {
-      setStatus(statusEl, error.message || "That archive could not be listed.", true);
+    if (info.kind === "sqlite") {
+      const tables = window.PieFormats.sqliteTables(info.buf).map((item) => item.name);
+      fillInnerPicker("Table", tables, tables[0] || "");
+      info.picked = tables[0] || "";
+    } else if (ARCHIVE_KINDS.includes(info.kind) || info.kind === "gz" || info.kind === "cbz") {
+      const entries = safeArchiveEntries(archiveEntries(info.kind, info.buf, info.files, info.inner), info.nest);
+      fillInnerPicker("File inside", entries.map((entry) => entry.name), "");
     }
   }
 
+  function rejectLoadedFile(message) {
+    current = null;
+    selectedTargets = [];
+    hideInnerPicker();
+    targetsEl.hidden = true;
+    targetsEl.replaceChildren();
+    warnEl.hidden = true;
+    warnEl.replaceChildren();
+    fileNote.hidden = false;
+    fileNote.textContent = message;
+    setStatus(statusEl, message, true);
+    syncConvertButton();
+  }
+
   function resetConvertFile() {
+    convertLoadGen += 1;
     current = null;
     selectedTargets = [];
     if (fileInput) fileInput.value = "";
@@ -2231,6 +2453,7 @@
   }
 
   async function loadConvertFile(file) {
+    const gen = ++convertLoadGen;
     current = null;
     selectedTargets = [];
     targetsEl.hidden = true;
@@ -2245,7 +2468,9 @@
     }
     renderFileList(fileList, [file], () => resetConvertFile());
     try {
-      current = await readChosenFile(file);
+      const loaded = await readChosenFile(file);
+      if (gen !== convertLoadGen) return;
+      current = loaded;
       const label = TYPE_LABEL[current.kind] || current.kind;
       const macro = current.hasMacro ? " Embedded macros are left out of the conversion." : "";
       const gzNote = current.kind === "gz" && current.innerKind && current.innerKind !== "unknown"
@@ -2253,17 +2478,21 @@
         : "";
       fileNote.hidden = false;
       fileNote.textContent = `${file.name} is ${label}. Only types this file can become are listed.${macro}${gzNote}`;
-      showPickers(current);
+      try {
+        showPickers(current);
+      } catch (error) {
+        if (gen !== convertLoadGen) return;
+        rejectLoadedFile(error.message || "That archive could not be listed.");
+        return;
+      }
       if (!targetsFor(current.kind).length) {
         setStatus(statusEl, current.kind === "rar" || current.kind === "7z" || current.kind === "mts"
           ? "This page recognizes that file, but this browser cannot convert it."
           : "No conversion is available for this file.", true);
       } else renderTargets(current);
     } catch (error) {
-      fileNote.hidden = false;
-      fileNote.textContent = error.message || "That file could not be read.";
-      setStatus(statusEl, error.message || "That file could not be read.", true);
-      syncConvertButton();
+      if (gen !== convertLoadGen) return;
+      rejectLoadedFile(error.message || "That file could not be read.");
     }
   }
 
