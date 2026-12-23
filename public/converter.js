@@ -1,8 +1,10 @@
 (() => {
   const MAX_BYTES = 40 * 1024 * 1024;
+  const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
   const MAX_TEXT_CHARS = 200000;
   const MAX_CANVAS = 8192;
   const MERGE_MAX = 12;
+  const VIDEO_KINDS = ["mp4", "webm", "mkv", "avi"];
 
   const fileInput = document.querySelector("#converter-file");
   const fileList = document.querySelector("#converter-file-list");
@@ -1482,11 +1484,24 @@
     }
   }
 
+  function isVideoKind(kind) {
+    return VIDEO_KINDS.includes(kind);
+  }
+
+  function sizeLimitFor(kind) {
+    return isVideoKind(kind) ? MAX_VIDEO_BYTES : MAX_BYTES;
+  }
+
+  function tooLargeMessage(kind) {
+    return isVideoKind(kind) ? "That file is larger than 200 MB." : "That file is larger than 40 MB.";
+  }
+
   async function readChosenFile(file) {
     if (!file) return null;
-    if (file.size > MAX_BYTES) throw new Error("That file is larger than 40 MB.");
+    if (file.size > MAX_VIDEO_BYTES) throw new Error("That file is larger than 200 MB.");
     const buf = new Uint8Array(await file.arrayBuffer());
     const detected = await detectType(buf, file.name);
+    if (file.size > sizeLimitFor(detected.kind)) throw new Error(tooLargeMessage(detected.kind));
     if (detected.kind === "unknown" || detected.kind === "zip") {
       throw new Error("This page does not recognize that file type.");
     }
