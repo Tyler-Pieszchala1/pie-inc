@@ -72,6 +72,10 @@
   const folderAdd = document.querySelector("#grades-folder-add");
   const folderListEl = document.querySelector("#grades-folder-list");
   const courseFolderEl = document.querySelector("#grades-course-folder");
+  const phoneCurrentEl = document.querySelector("#grades-phone-current");
+  const phoneCurrentNote = document.querySelector("#grades-phone-current-note");
+  const phoneNeededEl = document.querySelector("#grades-phone-needed");
+  const phoneNeededEyebrow = document.querySelector("#grades-phone-needed-eyebrow");
   const UNDO_MS = 8000;
   const UNDO_STORE_KEY = "pie-grades-undo-v1";
   const UNDO_HISTORY_MAX = 8;
@@ -2214,6 +2218,17 @@
     });
   }
 
+  function syncPhoneSummary() {
+    if (phoneCurrentEl) phoneCurrentEl.textContent = currentEl.textContent;
+    if (phoneCurrentNote) phoneCurrentNote.textContent = currentNote.textContent;
+    if (phoneNeededEl) {
+      phoneNeededEl.textContent = neededEl.textContent;
+      phoneNeededEl.classList.toggle("is-go", neededEl.classList.contains("is-go"));
+      phoneNeededEl.classList.toggle("is-hold", neededEl.classList.contains("is-hold"));
+    }
+    if (phoneNeededEyebrow) phoneNeededEyebrow.textContent = neededEyebrow.textContent;
+  }
+
   function compute() {
     const result = analyze();
     const {
@@ -2276,6 +2291,7 @@
       } else {
         neededNote.textContent = "Set a course grade you want, or try scores on open work.";
       }
+      syncPhoneSummary();
       return;
     }
 
@@ -2300,6 +2316,7 @@
         goal == null
           ? "Enter the course grade you want, or try scores on open assignments."
           : "Open assignments are listed below.";
+      syncPhoneSummary();
       return;
     }
 
@@ -2309,6 +2326,7 @@
       neededNote.textContent = `Using ${filled} assignment score${filled === 1 ? "" : "s"}; ${
         blanks.length
       } still blank. Set a course goal to see what those blanks need.`;
+      syncPhoneSummary();
       return;
     }
 
@@ -2325,6 +2343,7 @@
             ? `That meets your ${formatGrade(goal)} course goal.`
             : `That is short of your ${formatGrade(goal)} course goal.`;
       }
+      syncPhoneSummary();
       return;
     }
 
@@ -2358,6 +2377,7 @@
         projected
       )}.`;
     }
+    syncPhoneSummary();
   }
 
   function renderWhatIfList(remaining, course, options = {}) {
