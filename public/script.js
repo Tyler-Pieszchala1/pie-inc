@@ -296,6 +296,9 @@ function landingClause(launch) {
 function statusHint(launch) {
   const kind = statusKind(launch?.status);
   if (kind === "go") {
+    if (launch && !timeIsExact(launch)) {
+      return isPlain() ? "Cleared to launch." : "Go for launch.";
+    }
     return isPlain() ? "Cleared to launch on the current time." : "Go for the current T-0.";
   }
   if (kind === "hold") {
@@ -413,6 +416,56 @@ function timeIsExact(launch) {
   return precision === "MIN" || precision === "SEC" || precision === "MINUTE" || precision === "SECOND";
 }
 
+function knownWindow(launch) {
+  const start = launch && (launch.windowStart || "");
+  const end = launch && (launch.windowEnd || "");
+  if (!start || !end || start === end) return null;
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null;
+  return { startDate, endDate };
+}
+
+function inexactUntilText(launch) {
+  const window = knownWindow(launch);
+  if (!window) return isPlain() ? "Time not set" : "NET TBD";
+  const start = zoneParts(window.startDate, "America/New_York");
+  const end = zoneParts(window.endDate, "America/New_York");
+  if (start.day === end.day) return `${start.clock}–${end.clock} ET`;
+  return `${start.day}, ${start.clock} – ${end.day}, ${end.clock} ET`;
+}
+
+function fillKnownWindow(node, launch) {
+  const window = knownWindow(launch);
+  if (!window) return;
+  const startEastern = zoneParts(window.startDate, "America/New_York");
+  const endEastern = zoneParts(window.endDate, "America/New_York");
+  const startUtc = zoneParts(window.startDate, "UTC");
+  const endUtc = zoneParts(window.endDate, "UTC");
+
+  const primary = document.createElement("span");
+  primary.className = "zone window";
+  const windowLabel = document.createElement("small");
+  windowLabel.textContent = isPlain() ? "Window, Eastern time" : "Window, Eastern";
+  const windowTime = document.createElement("strong");
+  windowTime.textContent = startEastern.day === endEastern.day
+    ? `${startEastern.clock}–${endEastern.clock}`
+    : `${startEastern.clock} – ${endEastern.day}, ${endEastern.clock}`;
+  primary.append(windowLabel, windowTime);
+  node.appendChild(primary);
+
+  const alt = document.createElement("span");
+  alt.className = "zone alt";
+  const utcTime = document.createElement("strong");
+  utcTime.textContent = startUtc.day === endUtc.day
+    ? `${startUtc.clock}–${endUtc.clock}`
+    : `${startUtc.day}, ${startUtc.clock} – ${endUtc.day}, ${endUtc.clock}`;
+  const utcLabel = document.createElement("small");
+  utcLabel.textContent = isPlain() ? "World time, UTC" : "UTC";
+  alt.append(utcTime, utcLabel);
+  node.appendChild(alt);
+}
+
 function zoneParts(date, timeZone) {
   return {
     day: date.toLocaleDateString("en-US", {
@@ -444,6 +497,7 @@ function fillWhen(node, launch) {
     note.className = "unscheduled";
     note.textContent = `${eastern.day} · time not set`;
     node.appendChild(note);
+    fillKnownWindow(node, launch);
     return;
   }
 
@@ -1339,7 +1393,7 @@ function fillDetail(launch) {
   fillWhen(detailWhen, launch);
   fillSlipNote(detailSlipNote, launch);
   fillFacts(detailSchedule, [
-    ["Window", timeIsExact(launch) ? "" : windowFact(launch)],
+    ["Window", timeIsExact(launch) || knownWindow(launch) ? "" : windowFact(launch)],
     ["Webcast", launch.live ? "Live" : ""]
   ]);
   const outcome = outcomeOf(launch);
@@ -1347,8 +1401,12 @@ function fillDetail(launch) {
   delete detailUntil.dataset.up;
   delete detailUntil.dataset.result;
   if (outcome === "upcoming") {
-    detailUntil.dataset.net = launch.net;
-    detailUntil.textContent = shortRemaining(remaining(launch.net));
+    if (timeIsExact(launch)) {
+      detailUntil.dataset.net = launch.net;
+      detailUntil.textContent = shortRemaining(remaining(launch.net));
+    } else {
+      detailUntil.textContent = inexactUntilText(launch);
+    }
   } else if (outcome === "inflight") {
     detailUntil.dataset.up = launch.net;
     detailUntil.textContent = sinceText(launch.net);
@@ -1564,8 +1622,12 @@ function showList(launches) {
     const until = document.createElement("p");
     until.className = "until";
     if (phaseOf(launch) === "upcoming") {
-      until.dataset.net = launch.net;
-      until.textContent = shortRemaining(remaining(launch.net));
+      if (timeIsExact(launch)) {
+        until.dataset.net = launch.net;
+        until.textContent = shortRemaining(remaining(launch.net));
+      } else {
+        until.textContent = inexactUntilText(launch);
+      }
     } else if (outcomeOf(launch) === "inflight") {
       until.dataset.up = launch.net;
       until.textContent = sinceText(launch.net);
@@ -1602,7 +1664,7 @@ function tick() {
   if (flying) {
     paintClock(elapsed(nextLaunch.net));
     if (missionEvents(nextLaunch).length) paintMission(nextLaunch, missionNow);
-  } else if (nextLaunch && view === "upcoming") {
+  } else if (nextLaunch && view === "upcoming" && timeIsExact(nextLaunch)) {
     paintClock(remaining(nextLaunch.net));
   }
 
@@ -2670,7 +2732,7 @@ function render() {
   hero.hidden = false;
   showNext(nextLaunch);
   const flying = outcomeOf(nextLaunch) === "inflight";
-  count.hidden = !(view === "upcoming" || flying);
+  count.hidden = !((view === "upcoming" && timeIsExact(nextLaunch)) || flying);
   countNote.hidden = !flying;
   if (flying && missionEvents(nextLaunch).length) {
     missionNote.hidden = false;

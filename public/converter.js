@@ -162,6 +162,10 @@
     el.classList.toggle("is-error", Boolean(isError && message));
   }
 
+  function clearTextNote() {
+    setStatus(textNote, "");
+  }
+
   function sameFile(a, b) {
     return a && b && a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
   }
@@ -2251,6 +2255,7 @@
 
   function clearSelection() {
     if (converting) return;
+    clearTextNote();
     selectedTargets = [];
     targetsEl.querySelectorAll(".converter-target").forEach((button) => {
       button.setAttribute("aria-pressed", "false");
@@ -2302,6 +2307,7 @@
         renderWarnings();
         syncConvertButton();
         setStatus(statusEl, "");
+        clearTextNote();
       });
       targetsEl.appendChild(button);
     });
@@ -2312,6 +2318,7 @@
 
   async function convertSelected() {
     if (!current || converting) return;
+    clearTextNote();
     const chosen = selectedItems();
     if (!chosen.length) {
       setStatus(statusEl, "Pick at least one type, then click Convert.", true);
@@ -2441,6 +2448,7 @@
 
   async function applyInnerPick() {
     if (!current || !innerSelect) return;
+    clearTextNote();
     current.picked = innerSelect.value;
     if (current.kind === "sqlite") {
       renderTargets(current);
@@ -2485,6 +2493,7 @@
 
   async function restoreArchive() {
     if (!current || !current.archiveParent) return;
+    clearTextNote();
     current = current.archiveParent;
     selectedTargets = [];
     const displayName = current.file && current.file.name ? current.file.name : "archive";
@@ -2539,6 +2548,7 @@
 
   function resetConvertFile() {
     convertLoadGen += 1;
+    clearTextNote();
     current = null;
     selectedTargets = [];
     if (fileInput) fileInput.value = "";
@@ -2557,6 +2567,7 @@
 
   async function loadConvertFile(file) {
     const gen = ++convertLoadGen;
+    clearTextNote();
     current = null;
     selectedTargets = [];
     targetsEl.hidden = true;
@@ -2614,6 +2625,7 @@
 
   async function addMergeFiles(files) {
     const incoming = [...files];
+    clearTextNote();
     if (mergeInput) mergeInput.value = "";
     let problem = "";
     for (let i = 0; i < incoming.length; i += 1) {
@@ -2699,6 +2711,7 @@
   if (mergeBtn) {
     mergeBtn.addEventListener("click", async () => {
       try {
+        clearTextNote();
         if (mergeFiles.length < 2) throw new Error("Pick at least two PDF files.");
         if (mergeFiles.length > MERGE_MAX) throw new Error("Combine at most 12 PDFs at a time.");
         setStatus(mergeNote, "Combining…");

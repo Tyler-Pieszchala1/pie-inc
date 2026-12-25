@@ -140,7 +140,7 @@
             </div>
             <label class="list-search">
               <span class="visually-hidden">Search favorites lists</span>
-              <input id="favorites-search" type="search" placeholder="Search companies, rockets, places, and missions" autocomplete="off" spellcheck="false">
+              <input id="favorites-search" type="search" placeholder="Companies, rockets, places, missions" autocomplete="off" spellcheck="false">
             </label>
             <p class="list-search-empty" id="favorites-search-empty" hidden>No companies, rockets, places, or missions match.</p>
             <div class="settings-grid" id="favorites-grid">
@@ -326,6 +326,17 @@
   </dialog>
 
   <main id="grades">
+    <section class="grades-phone-summary" id="grades-phone-summary" aria-live="polite">
+      <div>
+        <p class="eyebrow">Current grade</p>
+        <p class="grades-figure" id="grades-phone-current">—</p>
+        <p class="grades-note" id="grades-phone-current-note">Set up a category and enter a score to begin.</p>
+      </div>
+      <div>
+        <p class="eyebrow" id="grades-phone-needed-eyebrow">You need</p>
+        <p class="grades-figure grades-needed" id="grades-phone-needed">—</p>
+      </div>
+    </section>
     <section class="grades-intro">
       <div class="grades-intro-top">
         <div>
