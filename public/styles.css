@@ -2,20 +2,20 @@ html[data-theme="dark"] { color-scheme: dark; --bg: #121417; --glow: #242b33; --
 html[data-theme="light"] { color-scheme: light; --bg: #F3F5F7; --glow: #ffffff; --ink: #121417; --muted: #4a5360; --line: rgba(18, 20, 23, 0.14); --card: #ffffff; --panel: #ffffff; --amber: #8d5e12; --accent: #FF8A1F; --gold: #D4A14A; --crust-edge: #8d5e12; --go: #1c7a45; --hold: #C81E3A; --on-hold: #F3F5F7; --on-hold-ink: #121417; --on-accent: #121417; --mark: #121417; --hover: rgba(18, 20, 23, 0.05); --backdrop: rgba(18, 20, 23, 0.4); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { background: var(--bg); --shell-banner-offset: 4.65rem; }
+html { background: var(--bg); --shell-banner-offset: 4.65rem; --school-tabs-offset: 3.35rem; }
 body { margin: 0px; min-height: 100vh; background: radial-gradient(ellipse at top, var(--glow) 0%, var(--bg) 46%); color: var(--ink); font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif; line-height: 1.45; }
 a { color: inherit; }
-.top, main, footer, .home { width: min(980px, 100% - 2.5rem); margin-inline: auto; }
-/* Default hide rooms so a no-JS visit does not stack Rockets and Grades under the pie. */
-#tracker, #grades, #converter, #launch-footer { display: none; }
+.top, main, footer, .home, .school-tabs, .study { width: min(980px, 100% - 2.5rem); margin-inline: auto; }
+/* Default hide rooms so a no-JS visit does not stack Rockets and School under the pie. */
+#tracker, #grades, #study, #school-tabs, #converter, #launch-footer { display: none; }
 html[data-room="home"] #home { display: flex; }
-html[data-room="rockets"] #home, html[data-room="rockets"] #grades, html[data-room="rockets"] #converter { display: none; }
+html[data-room]:not([data-room="home"]) #home { display: none; }
 html[data-room="rockets"] #tracker, html[data-room="rockets"] #launch-footer { display: block; }
-html[data-room="grades"] #home, html[data-room="grades"] #tracker, html[data-room="grades"] #converter, html[data-room="grades"] #launch-footer { display: none; }
-html[data-room="grades"] #grades { display: block; }
-html[data-room="converter"] #home, html[data-room="converter"] #tracker, html[data-room="converter"] #grades, html[data-room="converter"] #launch-footer { display: none; }
+html[data-room="school"] #school-tabs { display: flex; }
+html[data-room="school"]:not([data-school-tab="study"]) #grades { display: block; }
+html[data-room="school"][data-school-tab="study"] #study { display: block; }
 html[data-room="converter"] #converter { display: block; }
-html[data-room="home"] #status-line, html[data-room="grades"] #status-line, html[data-room="converter"] #status-line { visibility: hidden; }
+html[data-room="home"] #status-line, html[data-room="school"] #status-line, html[data-room="converter"] #status-line { visibility: hidden; }
 html:not([data-room]) #status-line { visibility: hidden; }
 .top { position: sticky; top: 0; z-index: 9; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.4rem 0 0.75rem; background: var(--bg); border-bottom: 1px solid var(--line); }
 .noscript-note { width: min(980px, 100% - 2.5rem); margin: 0.85rem auto 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.9rem; }
@@ -349,7 +349,13 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .settings-grid { grid-template-columns: 1fr; }
 }
 .saved-note { margin: 1.25rem 0px 0px; color: var(--muted); font-size: 0.92rem; }
-#grades { scroll-margin-top: var(--shell-banner-offset); }
+.school-tabs { position: sticky; top: var(--shell-banner-offset); z-index: 8; align-items: center; height: var(--school-tabs-offset); padding: 0.4rem 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; background: var(--bg); border-bottom: 1px solid var(--line); }
+.school-tabs::-webkit-scrollbar { display: none; }
+.school-tabs .view { flex: 0 0 auto; width: max-content; background: var(--card); }
+.school-tabs .segment { white-space: nowrap; }
+.school-tabs .segment:focus-visible { outline: 2px solid var(--crust-edge); outline-offset: 2px; }
+#grades, #study { scroll-margin-top: calc(var(--shell-banner-offset) + var(--school-tabs-offset)); }
+.study { padding: 0.9rem 0 2.4rem; }
 .grades-intro { padding: 0.9rem 0 0; }
 .grades-phone-summary { display: none; }
 .grades-intro-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 1.5rem; }
@@ -462,7 +468,7 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .grade-item-tag { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
 .grade-item-row.is-dropped .grade-item-tag { color: var(--hold); }
 .grade-item-row.is-exempt .grade-item-tag { color: var(--amber); }
-.grades-result { position: sticky; top: calc(var(--shell-banner-offset) + 1rem); display: grid; gap: 0.9rem; }
+.grades-result { position: sticky; top: calc(var(--shell-banner-offset) + var(--school-tabs-offset) + 1rem); display: grid; gap: 0.9rem; }
 .grades-now, .grades-final { padding: 0.95rem 0 0; border-top: 1px solid var(--line); }
 .grades-figure { margin: 0.4rem 0 0; font-size: clamp(2.3rem, 5vw, 3.4rem); font-weight: 500; letter-spacing: -0.045em; line-height: 0.92; color: var(--amber); font-variant-numeric: tabular-nums; }
 .grades-needed { color: var(--ink); }
@@ -510,7 +516,7 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
     grid-template-columns: 1fr 1fr;
     gap: 0.75rem 1rem;
     position: sticky;
-    top: var(--shell-banner-offset);
+    top: calc(var(--shell-banner-offset) + var(--school-tabs-offset));
     z-index: 7;
     width: 100%;
     margin: 0;

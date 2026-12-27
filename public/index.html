@@ -11,7 +11,7 @@
 </head>
 <body>
   <noscript>
-    <p class="noscript-note">Pie Inc. needs JavaScript for the pie, Rockets, Grades, and the converter.</p>
+    <p class="noscript-note">Pie Inc. needs JavaScript for the pie, Rockets, School, and the converter.</p>
   </noscript>
   <header class="top">
     <button class="brand" id="brand" type="button">
@@ -34,7 +34,7 @@
   <section class="home" id="home">
     <h1 class="home-title">Pick a slice.</h1>
     <div class="home-pie-wrap">
-      <svg class="pie-svg" viewBox="0 0 200 200" aria-label="A pie. Rockets, grades, and converter are ready.">
+      <svg class="pie-svg" viewBox="0 0 200 200" aria-label="A pie. Rockets, school, and converter are ready.">
         <!-- Black underlay: revealed when a ready slice pie-cuts out -->
         <circle class="pie-gap" cx="100" cy="100" r="78"/>
         <g class="pie-base">
@@ -101,7 +101,7 @@
           <path class="slice-hit" transform="translate(6 -10)" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>
           <path class="slice-hit" transform="translate(16 -28)" d="M 100 100 L 100 22 A 78 78 0 0 1 167.55 61 Z"/>
         </g>
-        <g id="slice-grades-hit" tabindex="0" role="button" aria-label="Grades" aria-describedby="home-tip">
+        <g id="slice-grades-hit" tabindex="0" role="button" aria-label="School" aria-describedby="home-tip">
           <path class="slice-hit" d="M 100 100 L 167.55 61 A 78 78 0 0 1 167.55 139 Z"/>
           <path class="slice-hit" transform="translate(10 0)" d="M 100 100 L 167.55 61 A 78 78 0 0 1 167.55 139 Z"/>
           <path class="slice-hit" transform="translate(26 0)" d="M 100 100 L 167.55 61 A 78 78 0 0 1 167.55 139 Z"/>
@@ -325,6 +325,13 @@
     </div>
   </dialog>
 
+  <nav class="school-tabs" id="school-tabs" aria-label="School">
+    <div class="view" role="tablist" aria-label="School tools">
+      <button class="segment" id="school-tab-grades" type="button" role="tab" data-school-tab="grades" aria-controls="grades" aria-pressed="true" aria-selected="true">Grades</button>
+      <button class="segment" id="school-tab-study" type="button" role="tab" data-school-tab="study" aria-controls="study" aria-pressed="false" aria-selected="false" tabindex="-1">Study cards</button>
+    </div>
+  </nav>
+
   <main id="grades">
     <section class="grades-phone-summary" id="grades-phone-summary" aria-live="polite">
       <div>
@@ -468,6 +475,10 @@
       </section>
     </div>
   </main>
+
+  <section class="study" id="study" role="tabpanel" aria-labelledby="school-tab-study">
+    <div id="study-root"></div>
+  </section>
 
   <main id="converter">
     <section class="converter-intro">
