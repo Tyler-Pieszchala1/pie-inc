@@ -2091,6 +2091,8 @@
 
       const list = document.createElement("div");
       list.className = "grades-items";
+      list.classList.toggle("is-points", pointsMode);
+      list.append(cols);
 
       category.items.forEach((item, index) => {
         const row = document.createElement("div");
@@ -2114,6 +2116,7 @@
 
         const scoreFields = document.createElement("div");
         scoreFields.className = pointsMode ? "grade-points-fields" : "grade-score-field";
+        scoreFields.dataset.label = pointsMode ? "Earned / Possible" : "Score %";
 
         if (pointsMode) {
           const earned = decimalInput(item.earned, {
@@ -2213,7 +2216,7 @@
         list.append(row);
       });
 
-      panel.append(summary, cols, list);
+      panel.append(summary, list);
       categoriesEl.append(panel);
     });
   }
