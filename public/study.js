@@ -17,6 +17,7 @@
     pasteChars: 200000,
     pasteLines: 2000,
     fileBytes: 2 * 1024 * 1024,
+    deckFileBytes: 25 * 1024 * 1024,
     name: 80,
     label: 40,
   };
@@ -34,6 +35,14 @@
   const BLOCKED_MESSAGE = "Study cards saved in this browser could not be read. They stay as they are, and this page will not save over them.";
   const FULL_MESSAGE = "Study cards are full. Remove a deck or some cards first.";
   const QUOTA_MESSAGE = "This browser's storage is full, so that change was not saved. Nothing else was changed.";
+  const MEDIA_DB = "pie-study-media";
+  const MEDIA_STORE = "images";
+  const PICTURE = {
+    inputBytes: 15 * 1024 * 1024,
+    maxSide: 1600,
+    outputBytes: 900 * 1024,
+    pendingMs: 24 * 60 * 60 * 1000,
+  };
   const MEMORY_MESSAGE = "This browser is not letting Pie Inc save, so decks last only until this tab closes.";
   const DIVIDERS = [
     { id: "tab", label: "Tab" },
@@ -74,6 +83,8 @@
   let editDeckId = null;
   let deckQuery = "";
   let cardQuery = "";
+  let addDraft = { frontImage: null, backImage: null };
+  let editDraft = { cardId: null, frontImage: null, backImage: null };
   let pendingRender = false;
   let pendingFocus = "";
   let toastTimer = 0;
@@ -116,8 +127,8 @@
     return `${n.toLocaleString()} ${n === 1 ? one : many || `${one}s`}`;
   }
 
-  // Pictures will live in IndexedDB; a card side keeps only this small reference,
-  // so keep it intact even though this version shows text only.
+  // Picture bytes live in IndexedDB (pie-study-media); a card side keeps only this reference.
+  // hash is the SHA-256 of the stored bytes and lets imports spot repeated picture cards.
   function imageRef(raw) {
     if (!isObj(raw) || typeof raw.id !== "string" || !raw.id) return null;
     const ref = { id: raw.id.slice(0, 80) };
@@ -125,7 +136,319 @@
     if (typeof raw.alt === "string") ref.alt = raw.alt.slice(0, 300);
     if (Number.isFinite(raw.width)) ref.width = raw.width;
     if (Number.isFinite(raw.height)) ref.height = raw.height;
+    if (typeof raw.hash === "string" && /^[0-9a-f]{64}$/.test(raw.hash)) ref.hash = raw.hash;
     return ref;
+  }
+
+  function cardImage(card, side) {
+    return card[side === "front" ? "frontImage" : "backImage"] || null;
+  }
+
+  function setCardImages(card, frontImage, backImage) {
+    if (frontImage) card.frontImage = frontImage;
+    else delete card.frontImage;
+    if (backImage) card.backImage = backImage;
+    else delete card.backImage;
+  }
+
+  // Pictures
+  class PictureError extends Error {}
+
+  let mediaDbPromise = null;
+  function mediaDb() {
+    if (!mediaDbPromise) {
+      mediaDbPromise = new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new PictureError("This browser can't keep pictures."));
+          return;
+        }
+        const request = indexedDB.open(MEDIA_DB, 1);
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains(MEDIA_STORE)) request.result.createObjectStore(MEDIA_STORE, { keyPath: "id" });
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(new PictureError("This browser can't keep pictures."));
+        request.onblocked = () => reject(new PictureError("Close other Pie Inc tabs, then try again."));
+      });
+      mediaDbPromise.catch(() => {
+        mediaDbPromise = null;
+      });
+    }
+    return mediaDbPromise;
+  }
+
+  async function mediaRun(mode, work) {
+    const db = await mediaDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(MEDIA_STORE, mode);
+      const store = tx.objectStore(MEDIA_STORE);
+      let result;
+      Promise.resolve(work(store, (value) => {
+        result = value;
+      })).catch(reject);
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error && tx.error.name === "QuotaExceededError" ? new PictureError("This browser's storage is full, so the picture wasn't saved.") : new PictureError("The picture couldn't be saved."));
+      tx.onerror = () => {};
+    });
+  }
+
+  function mediaGet(id) {
+    return mediaRun("readonly", (store, done) => {
+      const request = store.get(id);
+      request.onsuccess = () => done(request.result || null);
+    });
+  }
+
+  function mediaPut(record) {
+    return mediaRun("readwrite", (store) => {
+      store.put(record);
+    });
+  }
+
+  function mediaDelete(ids) {
+    if (!ids.length) return Promise.resolve();
+    return mediaRun("readwrite", (store) => {
+      ids.forEach((id) => store.delete(id));
+    });
+  }
+
+  function mediaConfirm(ids) {
+    if (!ids.length) return Promise.resolve();
+    return mediaRun("readwrite", (store) => {
+      ids.forEach((id) => {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          if (request.result && request.result.pending) store.put({ ...request.result, pending: false });
+        };
+      });
+    });
+  }
+
+  function mediaList() {
+    return mediaRun("readonly", (store, done) => {
+      const out = [];
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) {
+          done(out);
+          return;
+        }
+        out.push({ id: cursor.value.id, created: cursor.value.created || 0, pending: Boolean(cursor.value.pending) });
+        cursor.continue();
+      };
+    });
+  }
+
+  function sniffImageType(bytes) {
+    const at = (i, list) => list.every((value, j) => bytes[i + j] === value);
+    if (at(0, [0xff, 0xd8, 0xff])) return "image/jpeg";
+    if (at(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+    if (at(0, [0x47, 0x49, 0x46, 0x38]) && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) return "image/gif";
+    if (at(0, [0x52, 0x49, 0x46, 0x46]) && at(8, [0x57, 0x45, 0x42, 0x50])) return "image/webp";
+    return "";
+  }
+
+  function canvasBlob(canvas, type, quality) {
+    return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  }
+
+  // Drawing onto a canvas and encoding again keeps only the pixels, so camera and
+  // location metadata never reach storage or a deck file.
+  async function preparePicture(blob) {
+    if (!blob || !blob.size) throw new PictureError("That picture is empty.");
+    if (blob.size > PICTURE.inputBytes) throw new PictureError("That picture is larger than 15 MB. Pick a smaller one.");
+    const type = sniffImageType(new Uint8Array(await blob.slice(0, 16).arrayBuffer()));
+    if (!type) throw new PictureError("That file isn't a JPEG, PNG, GIF, or WebP picture.");
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(new Blob([blob], { type }));
+    } catch (error) {
+      throw new PictureError("That picture couldn't be opened.");
+    }
+    let scale = Math.min(1, PICTURE.maxSide / Math.max(bitmap.width, bitmap.height));
+    let quality = 0.85;
+    let out = null;
+    let width = 0;
+    let height = 0;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      width = Math.max(1, Math.round(bitmap.width * scale));
+      height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      out = await canvasBlob(canvas, "image/webp", quality);
+      if (!out || out.type !== "image/webp") {
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, width, height);
+        out = await canvasBlob(canvas, "image/jpeg", quality);
+      }
+      if (out && out.size <= PICTURE.outputBytes) break;
+      if (quality > 0.65) quality -= 0.1;
+      else scale *= 0.75;
+    }
+    if (bitmap.close) bitmap.close();
+    if (!out || out.size > PICTURE.outputBytes) throw new PictureError("That picture couldn't be made small enough.");
+    return { blob: out, type: out.type, width, height };
+  }
+
+  async function hashBlob(blob) {
+    if (!window.crypto || !crypto.subtle) return "";
+    const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  const mediaUrls = new Map();
+  const mediaLoads = new Map();
+
+  async function storePicture(source, knownHash) {
+    const ready = await preparePicture(source);
+    const id = `pic-${uid()}`;
+    const hash = knownHash && /^[0-9a-f]{64}$/.test(knownHash) ? knownHash : await hashBlob(ready.blob);
+    await mediaPut({ id, blob: ready.blob, type: ready.type, width: ready.width, height: ready.height, created: Date.now(), pending: true });
+    mediaUrls.set(id, URL.createObjectURL(ready.blob));
+    const ref = { id, type: ready.type, width: ready.width, height: ready.height };
+    if (hash) ref.hash = hash;
+    return ref;
+  }
+
+  function loadPicture(id) {
+    if (mediaUrls.has(id)) return Promise.resolve(mediaUrls.get(id));
+    if (!mediaLoads.has(id)) {
+      mediaLoads.set(
+        id,
+        mediaGet(id)
+          .catch(() => null)
+          .then((record) => {
+            const url = record && record.blob ? URL.createObjectURL(record.blob) : null;
+            mediaUrls.set(id, url);
+            mediaLoads.delete(id);
+            document.querySelectorAll(`img[data-media="${CSS.escape(id)}"]`).forEach((img) => showPicture(img, url));
+            return url;
+          })
+      );
+    }
+    return mediaLoads.get(id);
+  }
+
+  function showPicture(img, url) {
+    if (url) {
+      img.src = url;
+      return;
+    }
+    img.replaceWith(h("span", { class: "study-pic-missing", text: "Picture not saved in this browser" }));
+  }
+
+  function pictureAlt(card, side) {
+    const ref = cardImage(card, side);
+    if (ref && ref.alt) return ref.alt;
+    const text = side === "front" ? card.front : card.back;
+    return text ? `Picture: ${text.slice(0, 120)}` : `Picture on the ${side === "front" ? "term" : "definition"} side`;
+  }
+
+  function pictureEl(ref, alt, extra) {
+    const img = h("img", {
+      class: `study-pic${extra ? ` ${extra}` : ""}`,
+      "data-media": ref.id,
+      alt,
+      width: ref.width || null,
+      height: ref.height || null,
+      decoding: "async",
+      draggable: "false",
+    });
+    if (mediaUrls.has(ref.id)) {
+      const url = mediaUrls.get(ref.id);
+      if (url) img.src = url;
+      else return h("span", { class: "study-pic-missing", text: "Picture not saved in this browser" });
+    } else {
+      loadPicture(ref.id);
+    }
+    return img;
+  }
+
+  function faceNodes(card, side, textClass, picClass) {
+    const ref = cardImage(card, side);
+    const text = side === "front" ? card.front : card.back;
+    return [ref ? pictureEl(ref, pictureAlt(card, side), picClass) : null, text ? h("div", { class: textClass, text }) : null];
+  }
+
+  function cardPictureIds(cards, into) {
+    cards.forEach((card) => {
+      ["frontImage", "backImage"].forEach((key) => {
+        if (card[key] && card[key].id) into.add(card[key].id);
+      });
+    });
+    return into;
+  }
+
+  let sweepTimer = 0;
+  function scheduleSweep() {
+    clearTimeout(sweepTimer);
+    sweepTimer = window.setTimeout(sweepPictures, 1500);
+  }
+
+  // A picture is removed only when no card in any tab and no Undo entry can still show it.
+  async function sweepPictures() {
+    if (blocked || storageOff) return;
+    const keep = new Set();
+    data.decks.forEach((deck) => cardPictureIds(deck.cards, keep));
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw != null) {
+        const stored = parseSave(raw);
+        if (!stored) return;
+        stored.decks.forEach((deck) => cardPictureIds(deck.cards, keep));
+      }
+      const undoRaw = JSON.parse(localStorage.getItem(UNDO_KEY) || "null");
+      const entries = undoHistory.concat(isObj(undoRaw) && Array.isArray(undoRaw.entries) ? undoRaw.entries.map(normalizeUndo).filter(Boolean) : []);
+      entries.forEach((entry) => {
+        if (entry.kind === "deck") cardPictureIds(entry.deck.cards, keep);
+        if (entry.kind === "card") cardPictureIds([entry.card], keep);
+      });
+    } catch (error) {
+      return;
+    }
+    [addDraft.frontImage, addDraft.backImage, editDraft.frontImage, editDraft.backImage].forEach((ref) => ref && keep.add(ref.id));
+    let records;
+    try {
+      records = await mediaList();
+    } catch (error) {
+      return;
+    }
+    const now = Date.now();
+    const drop = records.filter((rec) => !keep.has(rec.id) && (!rec.pending || now - rec.created > PICTURE.pendingMs)).map((rec) => rec.id);
+    if (!drop.length) return;
+    try {
+      await mediaDelete(drop);
+    } catch (error) {
+      return;
+    }
+    drop.forEach((id) => {
+      const url = mediaUrls.get(id);
+      if (url) URL.revokeObjectURL(url);
+      mediaUrls.delete(id);
+    });
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function dataUrlToBlob(text) {
+    const match = /^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(text);
+    if (!match) throw new PictureError("Not a picture.");
+    const binary = atob(match[2].replace(/\s+/g, ""));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes]);
   }
 
   function normalizeCard(raw, usedIds) {
@@ -345,6 +668,7 @@
       return false;
     }
     if (saved.memoryOnly) setWarning(MEMORY_MESSAGE);
+    scheduleSweep();
     return true;
   }
 
@@ -435,6 +759,7 @@
       size += length;
       keep.unshift(plain);
     }
+    scheduleSweep();
     try {
       if (!keep.length) localStorage.removeItem(UNDO_KEY);
       else localStorage.setItem(UNDO_KEY, JSON.stringify({ version: 1, entries: keep }));
@@ -571,8 +896,10 @@
     return card[side === "front" ? "frontImage" : "backImage"] ? "[Picture]" : "";
   }
 
-  function makeCard(front, back, level) {
-    return { id: uid(), front, back, level: clampLevel(level) };
+  function makeCard(front, back, level, frontImage, backImage) {
+    const card = { id: uid(), front, back, level: clampLevel(level) };
+    setCardImages(card, frontImage, backImage);
+    return card;
   }
 
   function makeDeck(name, label, cards) {
@@ -588,7 +915,10 @@
   }
 
   function openDeck(deckId) {
-    if (view.deckId !== deckId) cardQuery = "";
+    if (view.deckId !== deckId) {
+      cardQuery = "";
+      addDraft = { frontImage: null, backImage: null };
+    }
     view = { name: "deck", deckId };
     editCardId = null;
     editDeckId = null;
@@ -651,15 +981,20 @@
     });
   }
 
-  function cardProblem(front, back) {
-    if (!front || !back) return "Add both a term and a definition.";
+  function cardProblem(front, back, frontImage, backImage) {
+    if ((!front && !frontImage) || (!back && !backImage)) return "Add a term and a definition. A picture can stand in for either one.";
     if (front.length > MAX.front) return "A term can be up to 500 characters.";
     if (back.length > MAX.back) return "A definition can be up to 2,000 characters.";
     return "";
   }
 
-  function addCard(deckId, front, back) {
-    const problem = cardProblem(front, back);
+  function confirmPictures(refs) {
+    const ids = refs.filter(Boolean).map((ref) => ref.id);
+    if (ids.length) mediaConfirm(ids).catch(() => {});
+  }
+
+  function addCard(deckId, front, back, frontImage, backImage) {
+    const problem = cardProblem(front, back, frontImage, backImage);
     if (problem) {
       setNotice(problem, true);
       return false;
@@ -668,26 +1003,32 @@
       const deck = findDeck(deckId);
       if (!deck) return "That deck is gone.";
       if (deck.cards.length >= MAX.cards) return "This deck is full. A deck holds up to 2,000 cards.";
-      deck.cards.push(makeCard(front, back, 1));
+      deck.cards.push(makeCard(front, back, 1, frontImage, backImage));
       return true;
     });
-    if (ok) setNotice("");
+    if (ok) {
+      setNotice("");
+      confirmPictures([frontImage, backImage]);
+    }
     return ok;
   }
 
-  function saveCardEdit(deckId, cardId, front, back) {
-    const problem = cardProblem(front, back);
+  function saveCardEdit(deckId, cardId, front, back, frontImage, backImage) {
+    const problem = cardProblem(front, back, frontImage, backImage);
     if (problem) {
       setNotice(problem, true);
       return false;
     }
-    return commit(() => {
+    const ok = commit(() => {
       const card = findCard(deckId, cardId);
       if (!card) return "That card is gone.";
       card.front = front;
       card.back = back;
+      setCardImages(card, frontImage, backImage);
       return true;
     });
+    if (ok) confirmPictures([frontImage, backImage]);
+    return ok;
   }
 
   function removeCard(deckId, cardId) {
@@ -924,8 +1265,10 @@
     }
   }
 
-  function cardKey(front, back) {
-    return `${front.trim().replace(/\s+/g, " ")}\u0000${back.trim().replace(/\s+/g, " ")}`;
+  function cardKey(card) {
+    const pic = (ref) => (ref ? ref.hash || ref.id : "");
+    const text = `${card.front.trim().replace(/\s+/g, " ")}\u0000${card.back.trim().replace(/\s+/g, " ")}`;
+    return card.frontImage || card.backImage ? `${text}\u0000${pic(card.frontImage)}\u0000${pic(card.backImage)}` : text;
   }
 
   function addPasted(deckId, rows) {
@@ -945,6 +1288,13 @@
     if (!isObj(obj) || obj.format !== FILE_FORMAT || !Array.isArray(obj.decks)) return null;
     let hasProgress = false;
     let skipped = 0;
+    const media = isObj(obj.media) ? obj.media : {};
+    const pictureIds = new Set();
+    const fileRef = (raw) => {
+      if (!isObj(raw) || typeof raw.id !== "string" || !isObj(media[raw.id]) || typeof media[raw.id].data !== "string") return null;
+      pictureIds.add(raw.id);
+      return { id: raw.id, hash: typeof raw.hash === "string" ? raw.hash : "" };
+    };
     const decks = obj.decks.filter(isObj).map((raw) => {
       const cards = [];
       (Array.isArray(raw.cards) ? raw.cards : []).forEach((card) => {
@@ -954,13 +1304,15 @@
         }
         const front = typeof card.front === "string" ? card.front.trim() : "";
         const back = typeof card.back === "string" ? card.back.trim() : "";
-        if (cardProblem(front, back)) {
+        const frontImage = fileRef(card.frontImage);
+        const backImage = fileRef(card.backImage);
+        if (cardProblem(front, back, frontImage, backImage)) {
           skipped += 1;
           return;
         }
         const level = Number.isInteger(card.level) && card.level >= 1 && card.level <= 5 ? card.level : null;
         if (level != null) hasProgress = true;
-        cards.push({ front, back, level });
+        cards.push({ front, back, level, frontImage, backImage });
       });
       return {
         name: String(raw.name ?? "").trim().slice(0, MAX.name) || "Imported deck",
@@ -968,10 +1320,42 @@
         cards,
       };
     });
-    return { decks, hasProgress, skipped };
+    return { decks, hasProgress, skipped, media, pictureIds };
   }
 
-  function addIncoming(incoming, target, keepProgress) {
+  // Pictures in a deck file are checked and re-encoded like a picked file, then stored
+  // under new ids. Cards whose only content on a side was a broken picture are dropped.
+  async function importPictures(incoming) {
+    const mapped = new Map();
+    let failed = 0;
+    for (const id of incoming.pictureIds) {
+      try {
+        const entry = incoming.media[id];
+        if (entry.data.length > MAX.deckFileBytes * 1.4) throw new PictureError("Too large.");
+        const fileHash = incoming.decks.flatMap((deck) => deck.cards).map((card) => [card.frontImage, card.backImage]).flat().find((ref) => ref && ref.id === id);
+        mapped.set(id, await storePicture(dataUrlToBlob(entry.data), fileHash && fileHash.hash));
+      } catch (error) {
+        failed += 1;
+      }
+    }
+    let dropped = 0;
+    const decks = incoming.decks.map((deck) => {
+      const cards = [];
+      deck.cards.forEach((card) => {
+        const frontImage = card.frontImage ? mapped.get(card.frontImage.id) || null : null;
+        const backImage = card.backImage ? mapped.get(card.backImage.id) || null : null;
+        if (cardProblem(card.front, card.back, frontImage, backImage)) {
+          dropped += 1;
+          return;
+        }
+        cards.push({ ...card, frontImage, backImage });
+      });
+      return { ...deck, cards };
+    });
+    return { decks, failed, dropped, stored: Array.from(mapped.values()) };
+  }
+
+  function addIncoming(incoming, target, keepProgress, extra) {
     let message = "";
     let openId = null;
     const ok = commit(() => {
@@ -984,13 +1368,13 @@
           const seen = new Set();
           const cards = [];
           deck.cards.forEach((card) => {
-            const key = cardKey(card.front, card.back);
+            const key = cardKey(card);
             if (seen.has(key)) {
               dupes += 1;
               return;
             }
             seen.add(key);
-            cards.push(makeCard(card.front, card.back, levelOf(card)));
+            cards.push(makeCard(card.front, card.back, levelOf(card), card.frontImage, card.backImage));
           });
           if (cards.length > MAX.cards) return `“${deck.name}” has more than 2,000 cards, the most a deck holds.`;
           const next = makeDeck(uniqueName(deck.name), deck.label, cards);
@@ -1007,18 +1391,18 @@
       }
       const deck = findDeck(target);
       if (!deck) return "That deck is gone.";
-      const seen = new Set(deck.cards.map((card) => cardKey(card.front, card.back)));
+      const seen = new Set(deck.cards.map((card) => cardKey(card)));
       const toAdd = [];
       let dupes = 0;
       incoming.forEach((source) => {
         source.cards.forEach((card) => {
-          const key = cardKey(card.front, card.back);
+          const key = cardKey(card);
           if (seen.has(key)) {
             dupes += 1;
             return;
           }
           seen.add(key);
-          toAdd.push(makeCard(card.front, card.back, levelOf(card)));
+          toAdd.push(makeCard(card.front, card.back, levelOf(card), card.frontImage, card.backImage));
         });
       });
       if (deck.cards.length + toAdd.length > MAX.cards) return "This deck is full. A deck holds up to 2,000 cards.";
@@ -1031,7 +1415,7 @@
     if (!ok) return false;
     if (openId) openDeck(openId);
     else goLibrary();
-    setNotice(message);
+    setNotice(extra ? `${message} ${extra}` : message);
     return true;
   }
 
@@ -1061,8 +1445,21 @@
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
-  function deckFile(decks, withProgress) {
-    return {
+  function deckPictureCount(decks) {
+    return decks.reduce((sum, deck) => sum + cardPictureIds(deck.cards, new Set()).size, 0);
+  }
+
+  // Pictures travel inside the file as data URLs in a media map keyed by picture id.
+  // Without pictures, a side that is only a picture is written as "[Picture]".
+  async function deckFile(decks, withProgress, withPictures) {
+    const media = {};
+    if (withPictures) {
+      for (const id of decks.reduce((set, deck) => cardPictureIds(deck.cards, set), new Set())) {
+        const record = await mediaGet(id).catch(() => null);
+        if (record && record.blob) media[id] = { type: record.type, width: record.width, height: record.height, data: await blobToDataUrl(record.blob) };
+      }
+    }
+    const file = {
       format: FILE_FORMAT,
       version: FILE_VERSION,
       exported: new Date().toISOString(),
@@ -1072,10 +1469,20 @@
         cards: deck.cards.map((card) => {
           const out = { front: card.front, back: card.back };
           if (withProgress) out.level = card.level;
+          ["front", "back"].forEach((side) => {
+            const ref = cardImage(card, side);
+            if (ref && media[ref.id]) {
+              out[`${side}Image`] = ref.hash ? { id: ref.id, hash: ref.hash } : { id: ref.id };
+            } else if (ref && !out[side]) {
+              out[side] = "[Picture]";
+            }
+          });
           return out;
         }),
       })),
     };
+    if (Object.keys(media).length) file.media = media;
+    return file;
   }
 
   function flatten(text) {
@@ -1139,6 +1546,14 @@
     let format = "json";
     const progress = h("input", { type: "checkbox", checked: true });
     const progressRow = h("label", { class: "study-check" }, progress, h("span", { text: "Include learning levels" }));
+    const pictures = h("input", { type: "checkbox", checked: true });
+    const picturesText = h("span");
+    const picturesRow = h("label", { class: "study-check", hidden: true }, pictures, picturesText);
+    const syncPictures = (decks) => {
+      const n = deckPictureCount(decks);
+      picturesText.textContent = `Include ${plural(n, "picture")} (makes the file bigger)`;
+      picturesRow.hidden = !n || format !== "json";
+    };
     const jsonNote = "A .json file with the cards and class label, for another device or a friend. Add it back with Add from file.";
     const textNote = "One card per line with a tab between term and definition. Works for pasting into Quizlet or Anki. Line breaks become spaces.";
     const note = h("p", { class: "study-hint" });
@@ -1167,6 +1582,7 @@
                 formatButtons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
                 progressRow.hidden = format !== "json";
                 note.textContent = format === "json" ? jsonNote : textNote;
+                syncPictures([deck]);
               },
             });
             formatButtons.push(button);
@@ -1185,6 +1601,7 @@
           ? `All ${plural(count, "deck")} in one Pie Inc .json file. Add it back with Add from file.`
           : `${plural(count, "deck")} of ${data.decks.length.toLocaleString()} in one Pie Inc .json file.`;
         downloadButton.disabled = !count;
+        syncPictures(data.decks.filter((item, i) => picks[i].box.checked));
       };
       picks.forEach((pick) => pick.box.addEventListener("change", sync));
       const setAll = (on) => {
@@ -1222,10 +1639,11 @@
       sync();
     }
 
-    downloadButton.addEventListener("click", () => {
+    if (deck) syncPictures([deck]);
+    downloadButton.addEventListener("click", async () => {
       const date = localDate();
       if (deck && format === "txt") {
-        const text = deck.cards.map((card) => `${flatten(card.front)}\t${flatten(card.back)}`).join("\n");
+        const text = deck.cards.map((card) => `${flatten(sideText(card, "front"))}\t${flatten(sideText(card, "back"))}`).join("\n");
         downloadText(`pie-study-${slug(deck.label || deck.name)}-${date}.txt`, `${text}\n`, "text/plain;charset=utf-8");
       } else {
         const chosen = new Set(picks.filter((pick) => pick.box.checked).map((pick) => pick.id));
@@ -1234,7 +1652,15 @@
         let name = `pie-study-${decks.length}-decks-${date}.json`;
         if (decks.length === 1) name = `pie-study-${slug(decks[0].label || decks[0].name)}-${date}.json`;
         else if (decks.length === data.decks.length) name = `pie-study-all-decks-${date}.json`;
-        downloadText(name, JSON.stringify(deckFile(decks, progress.checked), null, 2), "application/json");
+        downloadButton.disabled = true;
+        downloadButton.textContent = "Preparing…";
+        try {
+          const file = await deckFile(decks, progress.checked, !picturesRow.hidden && pictures.checked);
+          downloadText(name, JSON.stringify(file, null, 2), "application/json");
+        } finally {
+          downloadButton.disabled = false;
+          downloadButton.textContent = "Download";
+        }
       }
       dialog.close();
     });
@@ -1243,6 +1669,7 @@
       ...parts,
       note,
       progressRow,
+      picturesRow,
       h("div", { class: "study-actions" }, downloadButton, h("button", { class: "details", type: "button", text: "Cancel", onclick: () => dialog.close() }))
     );
     dialog.showModal();
@@ -1322,8 +1749,8 @@
         status.textContent = "";
         return;
       }
-      if (file.size > MAX.fileBytes) {
-        status.textContent = "That file is larger than 2 MB, the most Study cards reads.";
+      if (file.size > MAX.deckFileBytes) {
+        status.textContent = "That file is larger than 25 MB, the most Study cards reads.";
         status.classList.add("is-error");
         return;
       }
@@ -1337,6 +1764,11 @@
       }
       const lower = file.name.toLowerCase();
       const looksJson = lower.endsWith(".json") || /^\s*\{/.test(text);
+      if (!looksJson && file.size > MAX.fileBytes) {
+        status.textContent = "That list is larger than 2 MB, the most Study cards reads from a list file.";
+        status.classList.add("is-error");
+        return;
+      }
       if (looksJson) {
         let parsed = null;
         try {
@@ -1351,7 +1783,8 @@
         }
         incoming = parsed;
         const total = parsed.decks.reduce((sum, deck) => sum + deck.cards.length, 0);
-        status.textContent = `${plural(parsed.decks.length, "deck")} with ${plural(total, "card")}${parsed.skipped ? `. ${plural(parsed.skipped, "card")} without a term and definition will be skipped` : ""}.`;
+        const pics = parsed.pictureIds.size;
+        status.textContent = `${plural(parsed.decks.length, "deck")} with ${plural(total, "card")}${pics ? ` and ${plural(pics, "picture")}` : ""}${parsed.skipped ? `. ${plural(parsed.skipped, "card")} without a term and definition will be skipped` : ""}.`;
         const list = h(
           "ul",
           { class: "study-file-decks" },
@@ -1362,7 +1795,8 @@
         const first = parsed.decks.find((deck) => deck.cards.length);
         if (first) {
           const area = h("div");
-          renderPreview(area, { rows: first.cards, skipped: [] }, 5);
+          const rows = first.cards.map((card) => ({ front: card.front || (card.frontImage ? "[Picture]" : ""), back: card.back || (card.backImage ? "[Picture]" : "") }));
+          renderPreview(area, { rows, skipped: [] }, 5);
           preview.append(area);
         }
         targetNew.nextElementSibling.textContent = parsed.decks.length > 1 ? "Add as new decks" : "Add as new deck";
@@ -1384,14 +1818,37 @@
       refreshText();
     });
 
-    addButton.addEventListener("click", () => {
-      if (!incoming) return;
+    addButton.addEventListener("click", async () => {
+      if (!incoming || addButton.disabled) return;
       const target = targetDeck.checked ? deckSelect.value : "new";
-      if (addIncoming(incoming.decks, target, keepProgress.checked)) dialog.close();
+      if (!incoming.pictureIds || !incoming.pictureIds.size) {
+        if (addIncoming(incoming.decks, target, keepProgress.checked)) dialog.close();
+        return;
+      }
+      const source = incoming;
+      addButton.disabled = true;
+      status.classList.remove("is-error");
+      status.textContent = `Getting ${plural(source.pictureIds.size, "picture")} ready…`;
+      const result = await importPictures(source);
+      const notes = [];
+      if (result.failed) notes.push(`${plural(result.failed, "picture")} couldn't be read and ${result.failed === 1 ? "was" : "were"} left out.`);
+      if (result.dropped) notes.push(`${plural(result.dropped, "card")} needed ${result.dropped === 1 ? "that picture" : "those pictures"} and ${result.dropped === 1 ? "was" : "were"} skipped.`);
+      const added = addIncoming(result.decks, target, keepProgress.checked, notes.join(" "));
+      const used = new Set();
+      data.decks.forEach((deck) => cardPictureIds(deck.cards, used));
+      const keep = result.stored.filter((ref) => used.has(ref.id));
+      const unused = result.stored.filter((ref) => !used.has(ref.id)).map((ref) => ref.id);
+      confirmPictures(keep);
+      mediaDelete(unused).catch(() => {});
+      if (added) dialog.close();
+      else {
+        addButton.disabled = false;
+        status.textContent = "";
+      }
     });
 
     body.replaceChildren(
-      h("p", { class: "study-hint", text: "Pick a Pie Inc deck file, or a .txt, .csv, or .tsv list with one card per line. The file stays in this browser. Cards are only added, never replaced." }),
+      h("p", { class: "study-hint", text: "Pick a Pie Inc deck file (up to 25 MB, pictures included), or a .txt, .csv, or .tsv list with one card per line (up to 2 MB). The file stays in this browser. Cards are only added, never replaced." }),
       h("label", { class: "study-field" }, h("span", { text: "File" }), fileInput),
       status,
       dividerRow,
@@ -1849,11 +2306,65 @@
     return wrap;
   }
 
+  function pictureControl(side, ref, onChange) {
+    const label = side === "front" ? "term" : "definition";
+    const wrap = h("div", { class: "study-pic-control", "data-pic-side": side });
+    const input = h("input", {
+      type: "file",
+      accept: "image/jpeg,image/png,image/gif,image/webp",
+      class: "visually-hidden",
+      tabindex: "-1",
+      "aria-hidden": "true",
+    });
+    const status = h("p", { class: "study-note", role: "status" });
+    let current = ref;
+    const draw = () => {
+      const main = current
+        ? h(
+            "div",
+            { class: "study-pic-preview" },
+            pictureEl(current, `Picture for the ${label}`, "is-thumb"),
+            h("button", {
+              class: "study-link study-link-remove",
+              type: "button",
+              text: "Remove picture",
+              "aria-label": `Remove the picture from the ${label}`,
+              onclick: () => {
+                current = null;
+                onChange(null);
+                draw();
+              },
+            })
+          )
+        : h("button", { class: "details study-small study-pic-add", type: "button", text: "Add picture", "aria-label": `Add a picture to the ${label}`, onclick: () => input.click() });
+      wrap.replaceChildren(main, input, status);
+    };
+    input.addEventListener("change", async () => {
+      const file = input.files && input.files[0];
+      input.value = "";
+      if (!file) return;
+      status.classList.remove("is-error");
+      status.textContent = "Getting the picture ready…";
+      try {
+        current = await storePicture(file);
+        onChange(current);
+        status.textContent = "";
+        draw();
+      } catch (error) {
+        status.textContent = error instanceof PictureError ? error.message : "That picture couldn't be added.";
+        status.classList.add("is-error");
+      }
+    });
+    draw();
+    return wrap;
+  }
+
   function renderAddCards(deck) {
     const front = h("textarea", { "data-focus": "term", rows: 3, maxlength: MAX.front, placeholder: "e.g. Jupiter", autocapitalize: "sentences" });
     const back = h("textarea", { rows: 3, maxlength: MAX.back, placeholder: "e.g. The largest planet in our solar system", autocapitalize: "sentences" });
     const submit = () => {
-      if (addCard(deck.id, front.value.trim(), back.value.trim())) {
+      if (addCard(deck.id, front.value.trim(), back.value.trim(), addDraft.frontImage, addDraft.backImage)) {
+        addDraft = { frontImage: null, backImage: null };
         pendingFocus = "[data-focus='term']";
         render();
       }
@@ -1893,11 +2404,25 @@
       h(
         "div",
         { class: "study-row" },
-        h("label", { class: "study-field" }, h("span", { text: "Term" }), front),
-        h("label", { class: "study-field" }, h("span", { text: "Definition" }), back)
+        h(
+          "div",
+          { class: "study-side" },
+          h("label", { class: "study-field" }, h("span", { text: "Term" }), front),
+          pictureControl("front", addDraft.frontImage, (ref) => {
+            addDraft.frontImage = ref;
+          })
+        ),
+        h(
+          "div",
+          { class: "study-side" },
+          h("label", { class: "study-field" }, h("span", { text: "Definition" }), back),
+          pictureControl("back", addDraft.backImage, (ref) => {
+            addDraft.backImage = ref;
+          })
+        )
       ),
       h("div", { class: "study-actions" }, h("button", { class: "watch", type: "button", text: "Add card", onclick: submit })),
-      h("p", { class: "study-hint", text: "Enter in Definition adds the card. Shift+Enter starts a new line." })
+      h("p", { class: "study-hint", text: "Enter in Definition adds the card. Shift+Enter starts a new line. Pictures stay in this browser and are shrunk to save space." })
     );
     if (paste.open) section.append(renderPaste(deck));
     return section;
@@ -1985,17 +2510,21 @@
     deck.cards.forEach((card) => {
       rows.push({ card, text: foldSearch(`${card.front}\n${card.back}`) });
       if (card.id === editCardId) {
+        if (editDraft.cardId !== card.id) editDraft = { cardId: card.id, frontImage: card.frontImage || null, backImage: card.backImage || null };
         const front = h("textarea", { rows: 2, maxlength: MAX.front, value: card.front, "aria-label": "Term", "data-focus": "edit" });
         const back = h("textarea", { rows: 3, maxlength: MAX.back, value: card.back, "aria-label": "Definition" });
         const save = () => {
-          if (saveCardEdit(deck.id, card.id, front.value.trim(), back.value.trim())) {
+          if (saveCardEdit(deck.id, card.id, front.value.trim(), back.value.trim(), editDraft.frontImage, editDraft.backImage)) {
             editCardId = null;
+            editDraft = { cardId: null, frontImage: null, backImage: null };
             setNotice("");
             render();
           }
         };
         const cancel = () => {
           editCardId = null;
+          editDraft = { cardId: null, frontImage: null, backImage: null };
+          scheduleSweep();
           render();
         };
         [front, back].forEach((field) =>
@@ -2010,7 +2539,26 @@
           h(
             "li",
             { class: "study-card-row is-editing" },
-            h("div", { class: "study-row" }, front, back),
+            h(
+              "div",
+              { class: "study-row" },
+              h(
+                "div",
+                { class: "study-side" },
+                front,
+                pictureControl("front", editDraft.frontImage, (ref) => {
+                  editDraft.frontImage = ref;
+                })
+              ),
+              h(
+                "div",
+                { class: "study-side" },
+                back,
+                pictureControl("back", editDraft.backImage, (ref) => {
+                  editDraft.backImage = ref;
+                })
+              )
+            ),
             h(
               "div",
               { class: "study-actions" },
@@ -2025,8 +2573,8 @@
         h(
           "li",
           { class: "study-card-row" },
-          h("p", { class: "study-card-front", text: sideText(card, "front") }),
-          h("p", { class: "study-card-back", text: sideText(card, "back") }),
+          h("div", { class: "study-card-front" }, faceNodes(card, "front", "study-card-line", "is-thumb")),
+          h("div", { class: "study-card-back" }, faceNodes(card, "back", "study-card-line", "is-thumb")),
           h(
             "div",
             { class: "study-card-tools" },
@@ -2036,12 +2584,13 @@
               type: "button",
               text: "Edit",
               onclick: () => {
+                editDraft = { cardId: null, frontImage: null, backImage: null };
                 editCardId = card.id;
                 pendingFocus = "[data-focus='edit']";
                 render();
               },
             }),
-            h("button", { class: "study-link study-link-remove", type: "button", text: "Remove", "aria-label": `Remove card ${card.front.slice(0, 40)}`, onclick: () => removeCard(deck.id, card.id) })
+            h("button", { class: "study-link study-link-remove", type: "button", text: "Remove", "aria-label": `Remove card ${sideText(card, "front").slice(0, 40)}`, onclick: () => removeCard(deck.id, card.id) })
           )
         )
       );
@@ -2218,6 +2767,8 @@
     return {
       prompt: sideText(card, termFirst ? "front" : "back"),
       answer: sideText(card, termFirst ? "back" : "front"),
+      promptSide: termFirst ? "front" : "back",
+      answerSide: termFirst ? "back" : "front",
       promptLabel: termFirst ? "Term" : "Definition",
       answerLabel: termFirst ? "Definition" : "Term",
     };
@@ -2227,20 +2778,24 @@
     const deck = findDeck(session.deckId);
     const termFirst = session.start === "term";
     const side = termFirst ? "back" : "front";
-    const correct = sideText(card, side);
-    const seen = new Set([foldAnswer(correct) || correct]);
+    const choiceOf = (item) => {
+      const image = cardImage(item, side);
+      const text = side === "front" ? item.front : item.back;
+      return { text, image, alt: pictureAlt(item, side), key: `${foldAnswer(text) || text}\u0000${image ? image.hash || image.id : ""}` };
+    };
+    const correct = choiceOf(card);
+    const seen = new Set([correct.key]);
     const others = [];
     shuffled(deck.cards).forEach((other) => {
       if (others.length >= 3 || other.id === card.id) return;
-      const text = sideText(other, side);
-      const key = foldAnswer(text) || text;
-      if (!text || seen.has(key)) return;
-      seen.add(key);
-      others.push(text);
+      const choice = choiceOf(other);
+      if ((!choice.text && !choice.image) || seen.has(choice.key)) return;
+      seen.add(choice.key);
+      others.push(choice);
     });
     return {
       pos: session.pos,
-      list: shuffled([{ text: correct, right: true }].concat(others.map((text) => ({ text, right: false })))),
+      list: shuffled([{ ...correct, right: true }].concat(others.map((choice) => ({ ...choice, right: false })))),
       picked: -1,
     };
   }
@@ -2291,7 +2846,7 @@
           "aria-label": session.revealed ? `${s.answerLabel}: ${face}. Press to flip back.` : `${s.promptLabel}: ${face}. Press to flip.`,
         },
         h("p", { class: "study-card-side", text: session.revealed ? s.answerLabel : s.promptLabel }),
-        h("div", { class: "study-card-text", text: face })
+        faceNodes(card, session.revealed ? s.answerSide : s.promptSide, "study-card-text", "is-card")
       );
       cardEl.addEventListener("click", () => {
         if (swallowClick) {
@@ -2337,19 +2892,20 @@
       }
       if (!pendingFocus) pendingFocus = ".study-card";
     } else if (session.mode === "type") {
-      const long = s.answer.length > LONG_ANSWER || s.answer.includes("\n");
+      const answerText = s.answerSide === "front" ? card.front : card.back;
+      const long = !answerText || answerText.length > LONG_ANSWER || answerText.includes("\n");
       const cardEl = h(
         "div",
         { class: "study-card" },
         h("p", { class: "study-card-side", text: s.promptLabel }),
-        h("div", { class: "study-card-text", text: s.prompt })
+        faceNodes(card, s.promptSide, "study-card-text", "is-card")
       );
       if (long && session.revealed) {
-        cardEl.append(h("p", { class: "study-card-side study-card-answer-label", text: s.answerLabel }), h("div", { class: "study-card-text study-card-answer", text: s.answer }));
+        cardEl.append(h("p", { class: "study-card-side study-card-answer-label", text: s.answerLabel }), ...faceNodes(card, s.answerSide, "study-card-text study-card-answer", "is-card"));
       }
       wrap.append(cardEl);
       if (long) {
-        wrap.append(h("p", { class: "study-hint", text: "Long answer: say it to yourself, then check." }));
+        wrap.append(h("p", { class: "study-hint", text: answerText ? "Long answer: say it to yourself, then check." : "The answer is a picture: picture it, then check." }));
         if (session.revealed) {
           bar.append(
             h("button", { class: "study-missed", type: "button", text: "Missed", onclick: () => answer(false) }),
@@ -2387,7 +2943,7 @@
         });
         const check = () => {
           session.typed = input.value;
-          session.check = input.value.trim() && closeEnough(input.value, s.answer) ? "right" : "wrong";
+          session.check = input.value.trim() && closeEnough(input.value, answerText) ? "right" : "wrong";
           pendingFocus = ".study-next";
           render();
         };
@@ -2408,13 +2964,15 @@
         pendingFocus = pendingFocus || ".study-type-input";
       } else {
         const right = session.check === "right";
-        const exact = session.typed.trim() === s.answer.trim();
+        const exact = session.typed.trim() === answerText.trim();
+        const answerPic = cardImage(card, s.answerSide);
         wrap.append(
           h(
             "div",
             { class: `study-feedback ${right ? "is-right" : "is-wrong"}`, role: "status" },
             h("p", { class: "study-feedback-head", text: right ? "Right." : session.typed.trim() ? "Not quite." : "Here's the answer." }),
-            !right || !exact ? h("p", { class: "study-feedback-line" }, h("span", { text: "Answer: " }), h("strong", { text: s.answer })) : null,
+            !right || !exact ? h("p", { class: "study-feedback-line" }, h("span", { text: "Answer: " }), h("strong", { text: answerText })) : null,
+            answerPic ? pictureEl(answerPic, pictureAlt(card, s.answerSide), "is-thumb") : null,
             !right && session.typed.trim() ? h("p", { class: "study-feedback-line" }, h("span", { text: "You typed: " }), h("span", { text: session.typed })) : null
           )
         );
@@ -2429,7 +2987,7 @@
           "div",
           { class: "study-card" },
           h("p", { class: "study-card-side", text: s.promptLabel }),
-          h("div", { class: "study-card-text", text: s.prompt })
+          faceNodes(card, s.promptSide, "study-card-text", "is-card")
         )
       );
       const picked = choices.picked;
@@ -2450,7 +3008,12 @@
                 onclick: () => pickChoice(i),
               },
               h("span", { class: "study-choice-key", text: String(i + 1) }),
-              h("span", { class: "study-choice-text", text: choice.text })
+              h(
+                "span",
+                { class: "study-choice-text" },
+                choice.image ? pictureEl(choice.image, choice.alt, "is-choice") : null,
+                choice.text ? h("span", { text: choice.text }) : null
+              )
             );
           })
         )
@@ -2499,7 +3062,7 @@
         h(
           "ul",
           { class: "study-missed-list" },
-          missedCards.map((card) => h("li", null, h("strong", { text: sideText(card, "front") }), h("span", { text: sideText(card, "back") })))
+          missedCards.map((card) => h("li", null, h("strong", null, faceNodes(card, "front", "study-card-line", "is-thumb")), h("span", null, faceNodes(card, "back", "study-card-line", "is-thumb"))))
         )
       );
     } else if (results.length) {
