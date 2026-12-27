@@ -453,6 +453,15 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .grade-score-field input:focus, .grade-points-fields input:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
 .grades-item-cols { margin-top: 0.65rem; padding: 0 0.1rem 0.35rem; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase; }
 .grades-items { display: grid; }
+@media (min-width: 761px) {
+  .grades-items { grid-template-columns: minmax(0, 1.4fr) minmax(5rem, 0.75fr) auto auto 3.8rem; column-gap: 0.5rem; }
+  .grades-items.is-points { grid-template-columns: minmax(0, 1.2fr) minmax(9rem, 1.2fr) auto auto 3.8rem; }
+  .grades-items > .grades-item-cols, .grades-items > .grade-item-row { grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
+.grades-item-cols-points { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+.grade-item-row .grade-score-field::before, .grade-item-row .grade-points-fields::before, .grade-item-row .grade-points-fields::after { display: none; content: attr(data-label); content: attr(data-label) / ""; grid-column: 1 / -1; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase; }
+.grade-item-row .grade-points-fields::before { grid-row: 1; grid-column: 1; }
+.grade-item-row .grade-points-fields::after { content: attr(data-label-end); content: attr(data-label-end) / ""; grid-row: 1; grid-column: 2; }
 .grade-item-row { padding: 0.45rem 0.1rem; border-bottom: 1px solid var(--line); }
 .grade-item-row.is-dropped { opacity: 0.55; }
 .grade-item-row.is-exempt { opacity: 0.72; }
@@ -567,6 +576,8 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .grades-item-cols { display: none; }
   .grade-item-row { grid-template-columns: 1fr 1fr; gap: 0.45rem; padding: 0.7rem 0; }
   .grade-item-row input[data-field="name"] { grid-column: 1 / -1; }
+  .grade-item-row .grade-score-field::before, .grade-item-row .grade-points-fields::before, .grade-item-row .grade-points-fields::after { display: block; }
+  .grade-item-row .grade-points-fields { grid-column: 1 / -1; }
   .grade-exempt, .grade-item-row .grade-remove, .grade-item-tag { grid-column: 1 / -1; justify-self: start; }
   .grades-final-fields { grid-template-columns: 1fr; }
 }
