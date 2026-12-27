@@ -1445,8 +1445,8 @@
   }
 
   function deckEditForm(deck, afterSave) {
-    const name = h("input", { id: "study-edit-name", type: "text", maxlength: MAX.name, autocomplete: "off", value: deck.name });
-    const label = h("input", { type: "text", maxlength: MAX.label, autocomplete: "off", value: deck.label, placeholder: "History 101" });
+    const name = h("input", { id: "study-edit-name", type: "text", maxlength: MAX.name, autocomplete: "off", value: deck.name, placeholder: "e.g. Planets" });
+    const label = h("input", { type: "text", maxlength: MAX.label, autocomplete: "off", value: deck.label, placeholder: "e.g. Astronomy 101" });
     const cancel = () => {
       editDeckId = null;
       pendingFocus = `[data-edit-deck="${CSS.escape(deck.id)}"]`;
@@ -1517,8 +1517,8 @@
     const wrap = h("div", { class: "study-view" }, head, lead);
 
     if (newDeckOpen) {
-      const name = h("input", { id: "study-new-name", type: "text", maxlength: MAX.name, autocomplete: "off", placeholder: "World Capitals" });
-      const label = h("input", { type: "text", maxlength: MAX.label, autocomplete: "off", placeholder: "History 101" });
+      const name = h("input", { id: "study-new-name", type: "text", maxlength: MAX.name, autocomplete: "off", placeholder: "e.g. Planets" });
+      const label = h("input", { type: "text", maxlength: MAX.label, autocomplete: "off", placeholder: "e.g. Astronomy 101" });
       const form = h(
         "form",
         {
@@ -1850,8 +1850,8 @@
   }
 
   function renderAddCards(deck) {
-    const front = h("textarea", { "data-focus": "term", rows: 3, maxlength: MAX.front, placeholder: "Capital of Japan", autocapitalize: "sentences" });
-    const back = h("textarea", { rows: 3, maxlength: MAX.back, placeholder: "Tokyo", autocapitalize: "sentences" });
+    const front = h("textarea", { "data-focus": "term", rows: 3, maxlength: MAX.front, placeholder: "e.g. Jupiter", autocapitalize: "sentences" });
+    const back = h("textarea", { rows: 3, maxlength: MAX.back, placeholder: "e.g. The largest planet in our solar system", autocapitalize: "sentences" });
     const submit = () => {
       if (addCard(deck.id, front.value.trim(), back.value.trim())) {
         pendingFocus = "[data-focus='term']";
