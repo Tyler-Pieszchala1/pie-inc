@@ -3646,27 +3646,69 @@ const brandName = document.querySelector("#brand-name");
 const sliceRockets = document.querySelector("#slice-hit");
 const sliceGrades = document.querySelector("#slice-grades-hit");
 const sliceConverter = document.querySelector("#slice-converter-hit");
+const schoolTabBar = document.querySelector("#school-tabs");
+const schoolTabs = schoolTabBar ? Array.from(schoolTabBar.querySelectorAll("[data-school-tab]")) : [];
+const schoolTabKey = "pie-school-tab";
 let roomStarted = false;
 
 function roomTitle(room) {
   if (room === "rockets") return "Launches";
-  if (room === "grades") return "Grades";
+  if (room === "school") return "School";
   if (room === "converter") return "Converter";
   return "Pie Inc.";
 }
 
+function currentHash() {
+  return (location.hash || "").replace(/^#/, "");
+}
+
 function roomFromHash() {
-  const hash = (location.hash || "").replace(/^#/, "");
-  return hash === "rockets" || hash === "grades" || hash === "converter" ? hash : "home";
+  const hash = currentHash();
+  if (hash === "grades" || hash === "study" || hash === "school") return "school";
+  return hash === "rockets" || hash === "converter" ? hash : "home";
+}
+
+function savedSchoolTab() {
+  try {
+    return localStorage.getItem(schoolTabKey) === "study" ? "study" : "grades";
+  } catch (error) {
+    return "grades";
+  }
+}
+
+function schoolTabFromHash() {
+  const hash = currentHash();
+  return hash === "grades" || hash === "study" ? hash : savedSchoolTab();
 }
 
 function roomUrl(room) {
-  return room === "home" ? `${location.pathname}${location.search}` : `${location.pathname}${location.search}#${room}`;
+  if (room === "home") return `${location.pathname}${location.search}`;
+  const target = room === "school" ? (document.documentElement.dataset.schoolTab === "study" ? "study" : "grades") : room;
+  return `${location.pathname}${location.search}#${target}`;
+}
+
+function setSchoolTab(tab, options) {
+  const next = tab === "study" ? "study" : "grades";
+  document.documentElement.dataset.schoolTab = next;
+  schoolTabs.forEach((button) => {
+    const on = button.dataset.schoolTab === next;
+    button.setAttribute("aria-pressed", String(on));
+    button.setAttribute("aria-selected", String(on));
+    button.tabIndex = on ? 0 : -1;
+  });
+  try {
+    localStorage.setItem(schoolTabKey, next);
+  } catch (error) {}
+  if (options && options.replaceUrl && document.documentElement.dataset.room === "school") {
+    history.replaceState({ room: "school" }, "", roomUrl("school"));
+  }
+  document.dispatchEvent(new CustomEvent("pie:school-tab", { detail: { tab: next } }));
 }
 
 function showRoom(room, options) {
-  const next = room === "rockets" || room === "grades" || room === "converter" ? room : "home";
+  const next = room === "rockets" || room === "school" || room === "converter" ? room : "home";
   const fromHistory = Boolean(options && options.fromHistory);
+  if (next === "school") setSchoolTab(fromHistory ? schoolTabFromHash() : savedSchoolTab());
   document.documentElement.dataset.room = next;
   brandName.textContent = roomTitle(next);
   document.title = roomTitle(next);
@@ -3699,9 +3741,9 @@ const homeTip = document.querySelector("#home-tip");
 const homePieWrap = document.querySelector(".home-pie-wrap");
 const homeNoteRest = homeNote.textContent;
 const rocketsNote = "Launch times, the rocket, and how the flight is going.";
-const gradesNote = "Scores, weights, and what you need on the final.";
+const schoolNote = "Grades, study cards, and what you need on the final.";
 const converterNote = "Change a file in this browser, then download it.";
-const tipLabels = { rockets: "Rockets", grades: "Grades", converter: "Converter" };
+const tipLabels = { rockets: "Rockets", school: "School", converter: "Converter" };
 let sliceHint = "";
 
 function placeHomeTip(clientX, clientY) {
@@ -3714,7 +3756,7 @@ function placeHomeTip(clientX, clientY) {
 function showSliceNote(kind, point) {
   sliceHint = kind || "";
   if (sliceHint === "rockets") homeNote.textContent = rocketsNote;
-  else if (sliceHint === "grades") homeNote.textContent = gradesNote;
+  else if (sliceHint === "school") homeNote.textContent = schoolNote;
   else if (sliceHint === "converter") homeNote.textContent = converterNote;
   else homeNote.textContent = homeNoteRest;
 
@@ -3742,7 +3784,7 @@ function bindSlice(el, room, kind) {
   el.addEventListener("focus", () => {
     const pie = document.querySelector(".pie-svg");
     const box = (pie || el).getBoundingClientRect();
-    const point = kind === "grades"
+    const point = kind === "school"
       ? { clientX: box.left + box.width * 0.78, clientY: box.top + box.height * 0.48 }
       : kind === "converter"
         ? { clientX: box.left + box.width * 0.68, clientY: box.top + box.height * 0.78 }
@@ -3759,19 +3801,46 @@ function bindSlice(el, room, kind) {
 }
 
 bindSlice(sliceRockets, "rockets", "rockets");
-bindSlice(sliceGrades, "grades", "grades");
+bindSlice(sliceGrades, "school", "school");
 if (sliceConverter) bindSlice(sliceConverter, "converter", "converter");
 document.querySelector("#brand").addEventListener("click", () => {
   if (document.documentElement.dataset.room !== "home") showRoom("home", { restoreFocus: true });
 });
 
+schoolTabs.forEach((button) => {
+  button.addEventListener("click", () => setSchoolTab(button.dataset.schoolTab, { replaceUrl: true }));
+});
+if (schoolTabBar) {
+  schoolTabBar.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+    if (!schoolTabs.length) return;
+    event.preventDefault();
+    const current = schoolTabs.findIndex((button) => button.dataset.schoolTab === document.documentElement.dataset.schoolTab);
+    let index = current < 0 ? 0 : current;
+    if (event.key === "Home") index = 0;
+    else if (event.key === "End") index = schoolTabs.length - 1;
+    else if (event.key === "ArrowLeft") index = (index - 1 + schoolTabs.length) % schoolTabs.length;
+    else index = (index + 1) % schoolTabs.length;
+    const next = schoolTabs[index];
+    setSchoolTab(next.dataset.schoolTab, { replaceUrl: true });
+    next.focus();
+  });
+}
+const gradesPanel = document.querySelector("#grades");
+if (gradesPanel) {
+  gradesPanel.setAttribute("role", "tabpanel");
+  gradesPanel.setAttribute("aria-labelledby", "school-tab-grades");
+}
+
 window.addEventListener("popstate", () => {
-  showRoom(roomFromHash(), { fromHistory: true, restoreFocus: true });
+  const room = roomFromHash();
+  showRoom(room, { fromHistory: true, restoreFocus: true });
+  if (room === "school" && currentHash() === "school") history.replaceState({ room }, "", roomUrl(room));
 });
 
 const startRoom = roomFromHash();
-history.replaceState({ room: startRoom }, "", roomUrl(startRoom));
 roomStarted = true;
 showRoom(startRoom, { fromHistory: true });
+history.replaceState({ room: startRoom }, "", roomUrl(startRoom));
 load();
 setInterval(tick, 1000);
