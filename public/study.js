@@ -26,6 +26,11 @@
   const LONG_ANSWER = 80;
   const TOAST_MS = 8000;
   const MODE_NAMES = { flip: "Flip", type: "Type the answer", mc: "Multiple choice" };
+  const MODE_INFO = {
+    flip: "See one side, flip to check yourself, then mark Missed or Got it.",
+    type: "Type the other side. Small typos, capitals, and accents are forgiven.",
+    mc: "Pick the right answer from four choices taken from this deck.",
+  };
   const BLOCKED_MESSAGE = "Study cards saved in this browser could not be read. They stay as they are, and this page will not save over them.";
   const FULL_MESSAGE = "Study cards are full. Remove a deck or some cards first.";
   const QUOTA_MESSAGE = "This browser's storage is full, so that change was not saved. Nothing else was changed.";
@@ -64,8 +69,11 @@
   let session = null;
   let newDeckOpen = false;
   let editCardId = null;
-  let paste = { open: false, text: "", divider: "auto" };
+  let paste = { open: false, text: "", divider: "auto", custom: "" };
   let missedOnly = false;
+  let editDeckId = null;
+  let deckQuery = "";
+  let cardQuery = "";
   let pendingRender = false;
   let pendingFocus = "";
   let toastTimer = 0;
@@ -538,7 +546,7 @@
   }
 
   function requestRender() {
-    if (view.name === "session" || isEditing() || editCardId) {
+    if (view.name === "session" || isEditing() || editCardId || editDeckId) {
       pendingRender = true;
       return;
     }
@@ -580,22 +588,25 @@
   }
 
   function openDeck(deckId) {
+    if (view.deckId !== deckId) cardQuery = "";
     view = { name: "deck", deckId };
     editCardId = null;
-    paste = { open: false, text: "", divider: "auto" };
+    editDeckId = null;
+    paste = { open: false, text: "", divider: "auto", custom: "" };
     missedOnly = false;
     setNotice("");
     render();
     window.scrollTo({ top: 0 });
   }
 
-  function goLibrary() {
+  function goLibrary(keepScroll) {
     view = { name: "library", deckId: null };
     session = null;
     editCardId = null;
+    editDeckId = null;
     setNotice("");
     render();
-    window.scrollTo({ top: 0 });
+    if (!keepScroll) window.scrollTo({ top: 0 });
   }
 
   function createDeck(name, label) {
@@ -625,15 +636,17 @@
     if (ok) openDeck(made.id);
   }
 
-  function renameDeck(deckId, field, value) {
+  function saveDeckDetails(deckId, name, label) {
     const deck = findDeck(deckId);
-    if (!deck) return;
-    const clean = field === "name" ? value.trim().slice(0, MAX.name) || "Untitled deck" : value.trim().slice(0, MAX.label);
-    if (deck[field] === clean) return;
-    commit(() => {
+    if (!deck) return false;
+    const cleanName = name.trim().slice(0, MAX.name) || "Untitled deck";
+    const cleanLabel = label.trim().slice(0, MAX.label);
+    if (deck.name === cleanName && deck.label === cleanLabel) return true;
+    return commit(() => {
       const target = findDeck(deckId);
       if (!target) return "That deck is gone.";
-      target[field] = clean;
+      target.name = cleanName;
+      target.label = cleanLabel;
       return true;
     });
   }
@@ -706,7 +719,7 @@
     });
     if (!ok) return;
     rememberUndo({ kind: "deck", message: `Removed deck “${deck.name}”`, deck, index });
-    goLibrary();
+    goLibrary(view.name === "library");
   }
 
   function resetProgress(deckId) {
@@ -736,7 +749,11 @@
     return s;
   }
 
-  function splitLine(line, divider) {
+  function splitLine(line, divider, custom) {
+    if (divider === "custom") {
+      const i = custom ? line.indexOf(custom) : -1;
+      return i < 0 ? null : [line.slice(0, i), line.slice(i + custom.length)];
+    }
     if (divider === "tab") {
       const i = line.indexOf("\t");
       return i < 0 ? null : [line.slice(0, i), line.slice(i + 1)];
@@ -796,8 +813,13 @@
     return best;
   }
 
-  function parseList(text, choice, hint) {
+  function parseList(text, choice, hint, custom) {
     const result = { rows: [], skipped: [], divider: "tab", error: "" };
+    if (choice === "custom" && !custom) {
+      result.divider = "custom";
+      result.error = "Type the divider your list uses, like | or ->.";
+      return result;
+    }
     if (text.length > MAX.pasteChars) {
       result.error = "That list is too long. Paste up to 200,000 characters at a time.";
       return result;
@@ -814,7 +836,7 @@
     const divider = choice && choice !== "auto" ? choice : guessDivider(filled.map((entry) => entry.line), hint);
     result.divider = divider;
     filled.forEach(({ line, n }) => {
-      const parts = splitLine(line, divider);
+      const parts = splitLine(line, divider, custom);
       if (!parts) {
         result.skipped.push(`Line ${n}: no divider, skipped.`);
         return;
@@ -834,9 +856,45 @@
     return result;
   }
 
-  function dividerLabel(id) {
+  function dividerLabel(id, custom) {
+    if (id === "custom") return `“${custom}”`;
     const found = DIVIDERS.find((entry) => entry.id === id);
     return found ? found.label : "Tab";
+  }
+
+  function dividerPicker(state, onChange, includeGuess) {
+    const select = h(
+      "select",
+      { "aria-label": "Divider between term and definition" },
+      includeGuess ? h("option", { value: "auto", text: "Guess for me" }) : null,
+      DIVIDERS.map((entry) => h("option", { value: entry.id, text: entry.label })),
+      h("option", { value: "custom", text: "Custom…" })
+    );
+    select.value = state.divider;
+    const custom = h("input", {
+      class: "study-divider-custom",
+      type: "text",
+      maxlength: 10,
+      value: state.custom,
+      placeholder: "| or ->",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+      "aria-label": "Custom divider",
+      hidden: state.divider !== "custom",
+    });
+    select.addEventListener("change", () => {
+      state.divider = select.value;
+      custom.hidden = state.divider !== "custom";
+      onChange();
+      if (!custom.hidden) custom.focus();
+    });
+    custom.addEventListener("input", () => {
+      state.custom = custom.value;
+      onChange();
+    });
+    const wrap = h("div", { class: "study-field study-field-inline study-divider" }, h("span", { text: "Divider" }), h("div", { class: "study-divider-controls" }, select, custom));
+    return { wrap, select, custom };
   }
 
   function renderPreview(container, parsed, limit) {
@@ -1077,13 +1135,22 @@
     if (!data.decks.length) return;
     if (!downloadDialog) downloadDialog = dialogShell("study-download", "Download");
     const { dialog, heading, body } = downloadDialog;
-    heading.textContent = deck ? "Download deck" : "Download all decks";
+    heading.textContent = deck ? "Download deck" : "Download decks";
     let format = "json";
     const progress = h("input", { type: "checkbox", checked: true });
     const progressRow = h("label", { class: "study-check" }, progress, h("span", { text: "Include learning levels" }));
-    const formatButtons = [];
-    const formatRow = deck
-      ? h(
+    const jsonNote = "A .json file with the cards and class label, for another device or a friend. Add it back with Add from file.";
+    const textNote = "One card per line with a tab between term and definition. Works for pasting into Quizlet or Anki. Line breaks become spaces.";
+    const note = h("p", { class: "study-hint" });
+    const downloadButton = h("button", { class: "watch", type: "button", text: "Download" });
+    const parts = [];
+    let picks = [];
+
+    if (deck) {
+      note.textContent = jsonNote;
+      const formatButtons = [];
+      parts.push(
+        h(
           "div",
           { class: "study-seg", role: "group", "aria-label": "File type" },
           [
@@ -1106,36 +1173,77 @@
             return button;
           })
         )
-      : null;
-    const jsonNote = "A .json file with the cards and class label, for another device or a friend. Add it back with Add from file.";
-    const textNote = "One card per line with a tab between term and definition. Works for pasting into Quizlet or Anki. Line breaks become spaces.";
-    const note = h("p", { class: "study-hint", text: deck ? jsonNote : `${plural(data.decks.length, "deck")} in one Pie Inc .json file. Add it back with Add from file.` });
+      );
+    } else {
+      picks = data.decks.map((item) => ({
+        id: item.id,
+        box: h("input", { type: "checkbox", checked: true, value: item.id }),
+      }));
+      const sync = () => {
+        const count = picks.filter((pick) => pick.box.checked).length;
+        note.textContent = count === data.decks.length
+          ? `All ${plural(count, "deck")} in one Pie Inc .json file. Add it back with Add from file.`
+          : `${plural(count, "deck")} of ${data.decks.length.toLocaleString()} in one Pie Inc .json file.`;
+        downloadButton.disabled = !count;
+      };
+      picks.forEach((pick) => pick.box.addEventListener("change", sync));
+      const setAll = (on) => {
+        picks.forEach((pick) => {
+          pick.box.checked = on;
+        });
+        sync();
+      };
+      parts.push(
+        h(
+          "div",
+          { class: "study-actions" },
+          h("button", { class: "details study-small", type: "button", text: "Select all", onclick: () => setAll(true) }),
+          h("button", { class: "details study-small", type: "button", text: "Clear", onclick: () => setAll(false) })
+        ),
+        h(
+          "fieldset",
+          { class: "study-pick-list" },
+          h("legend", { class: "visually-hidden", text: "Decks to download" }),
+          data.decks.map((item, i) =>
+            h(
+              "label",
+              { class: "study-check study-pick" },
+              picks[i].box,
+              h(
+                "span",
+                null,
+                item.name,
+                h("small", { text: `${item.label ? `${item.label} · ` : ""}${plural(item.cards.length, "card")}` })
+              )
+            )
+          )
+        )
+      );
+      sync();
+    }
+
+    downloadButton.addEventListener("click", () => {
+      const date = localDate();
+      if (deck && format === "txt") {
+        const text = deck.cards.map((card) => `${flatten(card.front)}\t${flatten(card.back)}`).join("\n");
+        downloadText(`pie-study-${slug(deck.label || deck.name)}-${date}.txt`, `${text}\n`, "text/plain;charset=utf-8");
+      } else {
+        const chosen = new Set(picks.filter((pick) => pick.box.checked).map((pick) => pick.id));
+        const decks = deck ? [deck] : data.decks.filter((item) => chosen.has(item.id));
+        if (!decks.length) return;
+        let name = `pie-study-${decks.length}-decks-${date}.json`;
+        if (decks.length === 1) name = `pie-study-${slug(decks[0].label || decks[0].name)}-${date}.json`;
+        else if (decks.length === data.decks.length) name = `pie-study-all-decks-${date}.json`;
+        downloadText(name, JSON.stringify(deckFile(decks, progress.checked), null, 2), "application/json");
+      }
+      dialog.close();
+    });
+
     body.replaceChildren(
-      formatRow,
+      ...parts,
       note,
       progressRow,
-      h(
-        "div",
-        { class: "study-actions" },
-        h("button", {
-          class: "watch",
-          type: "button",
-          text: "Download",
-          onclick: () => {
-            const date = localDate();
-            if (deck && format === "txt") {
-              const text = deck.cards.map((card) => `${flatten(card.front)}\t${flatten(card.back)}`).join("\n");
-              downloadText(`pie-study-${slug(deck.label || deck.name)}-${date}.txt`, `${text}\n`, "text/plain;charset=utf-8");
-            } else {
-              const decks = deck ? [deck] : data.decks;
-              const name = deck ? `pie-study-${slug(deck.label || deck.name)}-${date}.json` : `pie-study-all-decks-${date}.json`;
-              downloadText(name, JSON.stringify(deckFile(decks, progress.checked), null, 2), "application/json");
-            }
-            dialog.close();
-          },
-        }),
-        h("button", { class: "details", type: "button", text: "Cancel", onclick: () => dialog.close() })
-      )
+      h("div", { class: "study-actions" }, downloadButton, h("button", { class: "details", type: "button", text: "Cancel", onclick: () => dialog.close() }))
     );
     dialog.showModal();
   }
@@ -1146,15 +1254,14 @@
     const { dialog, body } = importDialog;
     let incoming = null;
     let textSource = null;
-    let divider = "auto";
+    const dividerState = { divider: "auto", custom: "" };
     const fileInput = h("input", { type: "file", accept: ".json,.txt,.csv,.tsv,application/json,text/plain,text/csv,text/tab-separated-values" });
     const status = h("p", { class: "study-note", role: "status" });
-    const dividerSelect = h(
-      "select",
-      { "aria-label": "Divider between term and definition" },
-      DIVIDERS.map((entry) => h("option", { value: entry.id, text: entry.label }))
-    );
-    const dividerRow = h("label", { class: "study-field study-field-inline", hidden: true }, h("span", { text: "Divider" }), dividerSelect);
+    const guessNote = h("p", { class: "study-note" });
+    const picker = dividerPicker(dividerState, () => {
+      if (textSource) refreshText();
+    }, true);
+    const dividerRow = h("div", { class: "study-divider-row", hidden: true }, picker.wrap, guessNote);
     const preview = h("div", { class: "study-preview-area" });
     const targetNew = h("input", { type: "radio", name: "study-import-target", value: "new", checked: true });
     const targetDeck = h("input", { type: "radio", name: "study-import-target", value: "deck" });
@@ -1186,8 +1293,8 @@
     const addButton = h("button", { class: "watch", type: "button", text: "Add cards", disabled: true });
 
     const refreshText = () => {
-      const parsed = parseList(textSource.text, divider, textSource.hint);
-      dividerSelect.value = parsed.divider;
+      const parsed = parseList(textSource.text, dividerState.divider, textSource.hint, dividerState.custom);
+      guessNote.textContent = parsed.error ? "" : dividerState.divider === "auto" ? `Divider: ${dividerLabel(parsed.divider)} (guessed)` : "";
       incoming = parsed.error ? null : { decks: [{ name: textSource.name, label: "", cards: parsed.rows }], hasProgress: false };
       renderPreview(preview, parsed, 8);
       const count = parsed.rows.length;
@@ -1197,15 +1304,14 @@
       progressRow.hidden = true;
     };
 
-    dividerSelect.addEventListener("change", () => {
-      divider = dividerSelect.value;
-      if (textSource) refreshText();
-    });
-
     fileInput.addEventListener("change", async () => {
       incoming = null;
       textSource = null;
-      divider = "auto";
+      dividerState.divider = "auto";
+      dividerState.custom = "";
+      picker.select.value = "auto";
+      picker.custom.value = "";
+      picker.custom.hidden = true;
       preview.replaceChildren();
       addButton.disabled = true;
       targetBox.hidden = true;
@@ -1310,6 +1416,77 @@
     });
   }
 
+  function foldSearch(text) {
+    return String(text).normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().trim();
+  }
+
+  function searchBox(id, label, value, onInput) {
+    const input = h("input", {
+      id,
+      class: "study-search",
+      type: "search",
+      value,
+      maxlength: 100,
+      autocomplete: "off",
+      spellcheck: "false",
+      placeholder: label,
+      "aria-label": label,
+    });
+    input.addEventListener("input", () => onInput(input.value));
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && input.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        input.value = "";
+        onInput("");
+      }
+    });
+    return h("div", { class: "study-search-row" }, input);
+  }
+
+  function deckEditForm(deck, afterSave) {
+    const name = h("input", { id: "study-edit-name", type: "text", maxlength: MAX.name, autocomplete: "off", value: deck.name });
+    const label = h("input", { type: "text", maxlength: MAX.label, autocomplete: "off", value: deck.label, placeholder: "History 101" });
+    const cancel = () => {
+      editDeckId = null;
+      pendingFocus = `[data-edit-deck="${CSS.escape(deck.id)}"]`;
+      render();
+    };
+    return h(
+      "form",
+      {
+        class: "study-deck-edit",
+        "aria-label": `Edit details for ${deck.name}`,
+        onsubmit: (event) => {
+          event.preventDefault();
+          if (!saveDeckDetails(deck.id, name.value, label.value)) return;
+          editDeckId = null;
+          pendingFocus = `[data-edit-deck="${CSS.escape(deck.id)}"]`;
+          if (afterSave) afterSave();
+          render();
+        },
+        onkeydown: (event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            cancel();
+          }
+        },
+      },
+      h(
+        "div",
+        { class: "study-row" },
+        h("label", { class: "study-field" }, h("span", { text: "Deck name" }), name),
+        h("label", { class: "study-field" }, h("span", { text: "Class (optional)" }), label)
+      ),
+      h(
+        "div",
+        { class: "study-actions" },
+        h("button", { class: "watch", type: "submit", text: "Save" }),
+        h("button", { class: "details", type: "button", text: "Cancel", onclick: cancel })
+      )
+    );
+  }
+
   function renderLibrary() {
     const head = h(
       "div",
@@ -1340,8 +1517,8 @@
     const wrap = h("div", { class: "study-view" }, head, lead);
 
     if (newDeckOpen) {
-      const name = h("input", { id: "study-new-name", type: "text", maxlength: MAX.name, autocomplete: "off", placeholder: "Cell biology" });
-      const label = h("input", { type: "text", maxlength: MAX.label, autocomplete: "off", placeholder: "Bio 101" });
+      const name = h("input", { id: "study-new-name", type: "text", maxlength: MAX.name, autocomplete: "off", placeholder: "World Capitals" });
+      const label = h("input", { type: "text", maxlength: MAX.label, autocomplete: "off", placeholder: "History 101" });
       const form = h(
         "form",
         {
@@ -1405,14 +1582,16 @@
       return wrap;
     }
 
-    const list = h(
-      "ul",
-      { class: "study-deck-list" },
-      data.decks.map((deck) => {
-        const c = counts(deck);
-        return h(
-          "li",
-          null,
+    const title = h("h2", { class: "study-section-title" });
+    const noMatch = h("p", { class: "study-note", text: "No decks match that search." });
+    const rows = data.decks.map((deck) => {
+      const c = counts(deck);
+      const item = h("li", { class: "study-deck-item" });
+      if (deck.id === editDeckId) {
+        item.classList.add("is-editing");
+        item.append(deckEditForm(deck));
+      } else {
+        item.append(
           h(
             "button",
             { class: "study-deck-row", type: "button", onclick: () => openDeck(deck.id) },
@@ -1422,11 +1601,60 @@
               class: "study-deck-meta",
               text: deck.cards.length ? `${plural(deck.cards.length, "card")} · ${c.learning.toLocaleString()} learning · ${c.known.toLocaleString()} know it` : "No cards yet",
             })
+          ),
+          h(
+            "div",
+            { class: "study-deck-tools" },
+            h("button", {
+              class: "study-link",
+              type: "button",
+              text: "Edit",
+              "data-edit-deck": deck.id,
+              "aria-label": `Edit details for ${deck.name}`,
+              onclick: () => {
+                editDeckId = deck.id;
+                pendingFocus = "#study-edit-name";
+                render();
+              },
+            }),
+            h("button", {
+              class: "study-link study-link-remove",
+              type: "button",
+              text: "Delete",
+              "aria-label": `Delete deck ${deck.name}`,
+              onclick: () => confirmRemoveDeck(deck.id),
+            })
           )
         );
-      })
+      }
+      return { item, deck, text: foldSearch(`${deck.name}\n${deck.label}`) };
+    });
+    const list = h("ul", { class: "study-deck-list" }, rows.map((row) => row.item));
+    const applyFilter = () => {
+      const q = foldSearch(deckQuery);
+      let shown = 0;
+      rows.forEach((row) => {
+        const match = !q || row.deck.id === editDeckId || row.text.includes(q);
+        row.item.hidden = !match;
+        if (match) shown += 1;
+      });
+      title.textContent = q ? `Decks (${shown.toLocaleString()} of ${data.decks.length.toLocaleString()})` : `Decks (${data.decks.length.toLocaleString()})`;
+      noMatch.hidden = shown > 0;
+    };
+    applyFilter();
+    wrap.append(
+      h(
+        "section",
+        { class: "study-decks", "aria-label": "Decks" },
+        title,
+        searchBox("study-deck-search", "Search decks by name or class", deckQuery, (value) => {
+          deckQuery = value;
+          applyFilter();
+        }),
+        noMatch,
+        list
+      )
     );
-    wrap.append(h("section", { class: "study-decks", "aria-label": "Decks" }, h("h2", { class: "study-section-title", text: `Decks (${data.decks.length})` }), list));
     return wrap;
   }
 
@@ -1466,23 +1694,32 @@
       )
     );
 
-    const nameInput = h("input", { class: "study-deck-title", type: "text", maxlength: MAX.name, autocomplete: "off", value: deck.name, "aria-label": "Deck name" });
-    nameInput.addEventListener("change", () => renameDeck(deck.id, "name", nameInput.value));
-    nameInput.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") nameInput.blur();
-    });
-    const labelInput = h("input", { type: "text", maxlength: MAX.label, autocomplete: "off", value: deck.label, placeholder: "Bio 101" });
-    labelInput.addEventListener("change", () => renameDeck(deck.id, "label", labelInput.value));
-    labelInput.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") labelInput.blur();
-    });
+    const editing = editDeckId === deck.id;
     wrap.append(
       h(
         "div",
         { class: "study-deck-head" },
         h("p", { class: "eyebrow", text: "Deck" }),
-        nameInput,
-        h("label", { class: "study-field study-field-inline" }, h("span", { text: "Class" }), labelInput),
+        editing
+          ? deckEditForm(deck)
+          : h(
+              "div",
+              { class: "study-deck-name-row" },
+              h("h1", { class: "study-deck-title", text: deck.name }),
+              deck.label ? h("span", { class: "study-label", text: deck.label }) : null,
+              h("button", {
+                class: "study-link",
+                type: "button",
+                text: "Edit details",
+                "data-edit-deck": deck.id,
+                "aria-label": "Edit deck name and class",
+                onclick: () => {
+                  editDeckId = deck.id;
+                  pendingFocus = "#study-edit-name";
+                  render();
+                },
+              })
+            ),
         h(
           "p",
           { class: "study-deck-counts" },
@@ -1494,20 +1731,51 @@
     );
 
     const pool = missedOnly ? c.missed : deck.cards.length;
-    const startButton = (mode, label, primary) => {
-      const disabled = !pool || (mode === "mc" && deck.cards.length < 4);
-      return h("button", {
-        class: primary ? "watch" : "details",
-        type: "button",
-        text: label,
-        disabled,
-        onclick: () => startRound(deck.id, mode, { missedOnly }),
-      });
+    const idleText = `Point at a mode to see how it works, then click to start. Rounds have up to ${ROUND_SIZE} cards.`;
+    const modeDesc = h("p", { class: "study-mode-desc", "aria-hidden": "true", text: idleText });
+    const modeButtons = [];
+    const describe = (button) => {
+      modeDesc.textContent = button ? button.dataset.desc : idleText;
+      modeDesc.classList.toggle("is-off", Boolean(button && button.getAttribute("aria-disabled") === "true"));
+    };
+    const startButton = (mode) => {
+      let blocker = "";
+      if (!deck.cards.length) blocker = "Add a card first.";
+      else if (!pool) blocker = "No missed cards right now.";
+      else if (mode === "mc" && deck.cards.length < 4) blocker = `Needs at least 4 cards. This deck has ${plural(deck.cards.length, "card")}.`;
+      const desc = blocker ? `${MODE_INFO[mode]} ${blocker}` : MODE_INFO[mode];
+      const descId = `study-mode-desc-${mode}`;
+      const button = h(
+        "button",
+        {
+          class: "study-mode",
+          type: "button",
+          "data-mode": mode,
+          "data-desc": desc,
+          "aria-label": MODE_NAMES[mode],
+          "aria-describedby": descId,
+          "aria-disabled": blocker ? "true" : null,
+          onclick: () => {
+            if (blocker) {
+              describe(button);
+              return;
+            }
+            startRound(deck.id, mode, { missedOnly });
+          },
+          onmouseenter: () => describe(button),
+          onmouseleave: () => describe(modeButtons.find((other) => other === document.activeElement && other.matches(":focus-visible")) || null),
+          onfocus: () => describe(button),
+          onblur: () => describe(null),
+        },
+        h("span", { class: "study-mode-name", text: MODE_NAMES[mode] }),
+        h("span", { class: "study-mode-sub", id: descId, text: desc })
+      );
+      modeButtons.push(button);
+      return button;
     };
     const studyNotes = [];
     if (!deck.cards.length) studyNotes.push("Add a card to start studying.");
     else if (missedOnly && !c.missed) studyNotes.push("No missed cards right now. Missed cards are the ones at level 1.");
-    if (deck.cards.length && deck.cards.length < 4) studyNotes.push("Multiple choice needs at least 4 cards.");
     wrap.append(
       h(
         "section",
@@ -1555,9 +1823,9 @@
             }
           )
         ),
-        h("div", { class: "study-actions study-modes" }, startButton("flip", "Flip", true), startButton("type", "Type the answer"), startButton("mc", "Multiple choice")),
-        studyNotes.map((text) => h("p", { class: "study-note", text })),
-        h("p", { class: "study-hint", text: `Rounds have up to ${ROUND_SIZE} cards. Cards at a low level come up more, and a missed card comes back a few cards later.` })
+        h("div", { class: "study-modes", role: "group", "aria-label": "Start a round" }, startButton("flip"), startButton("type"), startButton("mc")),
+        modeDesc,
+        studyNotes.map((text) => h("p", { class: "study-note", text }))
       )
     );
 
@@ -1582,8 +1850,8 @@
   }
 
   function renderAddCards(deck) {
-    const front = h("textarea", { "data-focus": "term", rows: 2, maxlength: MAX.front, placeholder: "mitosis", autocapitalize: "sentences" });
-    const back = h("textarea", { rows: 3, maxlength: MAX.back, placeholder: "Cell division that makes two identical cells." });
+    const front = h("textarea", { "data-focus": "term", rows: 3, maxlength: MAX.front, placeholder: "Capital of Japan", autocapitalize: "sentences" });
+    const back = h("textarea", { rows: 3, maxlength: MAX.back, placeholder: "Tokyo", autocapitalize: "sentences" });
     const submit = () => {
       if (addCard(deck.id, front.value.trim(), back.value.trim())) {
         pendingFocus = "[data-focus='term']";
@@ -1640,22 +1908,15 @@
       id: "study-paste-text",
       rows: 7,
       value: paste.text,
-      placeholder: "mitosis - cell division\nribosome - builds proteins",
+      placeholder: "Capital of Japan - Tokyo\nLargest Ocean - Pacific Ocean",
       spellcheck: "false",
     });
-    const select = h(
-      "select",
-      { "aria-label": "Divider between term and definition" },
-      h("option", { value: "auto", text: "Guess for me" }),
-      DIVIDERS.map((entry) => h("option", { value: entry.id, text: entry.label }))
-    );
-    select.value = paste.divider;
     const guess = h("p", { class: "study-note" });
     const preview = h("div", { class: "study-preview-area" });
     const add = h("button", { class: "watch", type: "button", text: "Add cards", disabled: true });
     let parsed = null;
     const update = () => {
-      parsed = paste.text.trim() ? parseList(paste.text, paste.divider) : null;
+      parsed = paste.text.trim() ? parseList(paste.text, paste.divider, "", paste.custom) : null;
       if (!parsed) {
         preview.replaceChildren();
         guess.textContent = "";
@@ -1663,7 +1924,7 @@
         add.textContent = "Add cards";
         return;
       }
-      guess.textContent = parsed.error ? "" : paste.divider === "auto" ? `Divider: ${dividerLabel(parsed.divider)} (guessed)` : `Divider: ${dividerLabel(parsed.divider)}`;
+      guess.textContent = parsed.error ? "" : paste.divider === "auto" ? `Divider: ${dividerLabel(parsed.divider)} (guessed)` : `Divider: ${dividerLabel(parsed.divider, paste.custom)}`;
       renderPreview(preview, parsed, 50);
       const n = parsed.error ? 0 : parsed.rows.length;
       add.disabled = !n;
@@ -1673,15 +1934,12 @@
       paste.text = area.value;
       update();
     });
-    select.addEventListener("change", () => {
-      paste.divider = select.value;
-      update();
-    });
+    const picker = dividerPicker(paste, update, true);
     add.addEventListener("click", () => {
       if (!parsed || parsed.error || !parsed.rows.length) return;
       const n = parsed.rows.length;
       if (addPasted(deck.id, parsed.rows)) {
-        paste = { open: false, text: "", divider: "auto" };
+        paste = { open: false, text: "", divider: "auto", custom: "" };
         setNotice(`Added ${plural(n, "card")}.`);
         render();
       }
@@ -1690,9 +1948,9 @@
     return h(
       "div",
       { class: "study-paste" },
-      h("p", { class: "study-hint", text: "One card per line, like “mitosis - cell division”. A Quizlet export (tab between term and definition) pastes straight in. Lines without a divider are skipped." }),
+      h("p", { class: "study-hint", text: "One card per line, like “Capital of Japan - Tokyo”. A Quizlet export (tab between term and definition) pastes straight in. Pick Custom to use your own divider, like | or ->. Lines without the divider are skipped." }),
       h("label", { class: "study-field" }, h("span", { text: "List" }), area),
-      h("label", { class: "study-field study-field-inline" }, h("span", { text: "Divider" }), select),
+      picker.wrap,
       guess,
       preview,
       h(
@@ -1704,7 +1962,7 @@
           type: "button",
           text: "Cancel",
           onclick: () => {
-            paste = { open: false, text: "", divider: "auto" };
+            paste = { open: false, text: "", divider: "auto", custom: "" };
             render();
           },
         })
@@ -1723,7 +1981,9 @@
       return section;
     }
     const list = h("ol", { class: "study-card-list" });
+    const rows = [];
     deck.cards.forEach((card) => {
+      rows.push({ card, text: foldSearch(`${card.front}\n${card.back}`) });
       if (card.id === editCardId) {
         const front = h("textarea", { rows: 2, maxlength: MAX.front, value: card.front, "aria-label": "Term", "data-focus": "edit" });
         const back = h("textarea", { rows: 3, maxlength: MAX.back, value: card.back, "aria-label": "Definition" });
@@ -1786,7 +2046,30 @@
         )
       );
     });
-    section.append(list);
+    const title = section.querySelector("#study-cards-title");
+    const noMatch = h("p", { class: "study-note", text: "No cards match that search." });
+    const applyFilter = () => {
+      const q = foldSearch(cardQuery);
+      let shown = 0;
+      rows.forEach((row, i) => {
+        const match = !q || row.card.id === editCardId || row.text.includes(q);
+        list.children[i].hidden = !match;
+        if (match) shown += 1;
+      });
+      title.textContent = q
+        ? `Cards (${shown.toLocaleString()} of ${deck.cards.length.toLocaleString()})`
+        : `Cards (${deck.cards.length.toLocaleString()})`;
+      noMatch.hidden = shown > 0;
+    };
+    applyFilter();
+    section.append(
+      searchBox("study-card-search", "Search cards by term or definition", cardQuery, (value) => {
+        cardQuery = value;
+        applyFilter();
+      }),
+      noMatch,
+      list
+    );
     return section;
   }
 
@@ -2338,7 +2621,7 @@
 
   root.addEventListener("focusout", () => {
     window.setTimeout(() => {
-      if (pendingRender && !isEditing() && !editCardId && view.name !== "session") render();
+      if (pendingRender && !isEditing() && !editCardId && !editDeckId && view.name !== "session") render();
     }, 0);
   });
 
