@@ -628,9 +628,9 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .study-deck-counts { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; margin: 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.9rem; }
 .study-deck-counts strong { color: var(--amber); font-weight: 600; font-variant-numeric: tabular-nums; }
 .study-options { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; }
-.study-option { display: grid; gap: 0.3rem; }
+.study-option { display: grid; gap: 0.3rem; min-width: 0; max-width: 100%; }
 .study-option-label { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
-.study-seg { display: flex; flex-wrap: wrap; width: max-content; max-width: 100%; padding: 0.18rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+.study-seg { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; padding: 0.18rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
 .study-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 13rem)); gap: 0.6rem; }
 .study-mode { display: grid; gap: 0.2rem; min-height: 2.75rem; padding: 0.6rem 1rem; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; font-weight: 600; text-align: center; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
 .study-mode:not([aria-disabled="true"]):focus-visible { border-color: var(--accent); background: var(--accent); color: var(--on-accent); outline: 2px solid var(--amber); outline-offset: 2px; }
@@ -681,6 +681,13 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .study-link { font-size: 0.84rem; font-weight: 500; color: var(--muted); }
 .study-link:hover { color: var(--ink); }
 .study-link-remove:hover { color: var(--hold); }
+.study-star { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
+.study-link.study-star { min-width: 1.9rem; min-height: 1.9rem; padding: 0; }
+.study-link.study-star:hover { text-decoration: none; }
+.study-star-icon { font-size: 1.15rem; line-height: 1; }
+.study-star.is-on, .study-link.study-star.is-on:hover { color: var(--amber); }
+.study .details.study-star.is-on { border-color: color-mix(in srgb, var(--amber) 48%, var(--line)); background: color-mix(in srgb, var(--amber) 12%, transparent); }
+.study-star:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .study-check { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.95rem; cursor: pointer; }
 .study-check input { accent-color: var(--accent); width: 1.05rem; height: 1.05rem; margin: 0; }
 .study-check select { flex: 1 1 12rem; width: auto; }
@@ -694,6 +701,7 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .study-toast-msg { margin: 0; flex: 1; min-width: 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.92rem; }
 .study-session { gap: 0.9rem; }
 .study-session-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 0.5rem 1rem; }
+.study-session-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
 .study-session-title { margin: 0.2rem 0 0; font-size: clamp(1.5rem, 3.6vw, 2.1rem); font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; overflow-wrap: anywhere; }
 .study-progress { margin: 0; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.88rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .study-card { display: flex; flex-direction: column; gap: 0.6rem; min-height: 13rem; max-height: min(26rem, 58vh); overflow: auto; overscroll-behavior: contain; padding: 1.2rem 1.3rem 1.35rem; border: 1px solid var(--line); border-radius: 1.2rem; background: var(--card); touch-action: manipulation; }
@@ -760,9 +768,10 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .study-deck-tools { padding: 0 1rem 0.7rem; }
   .study-deck-row { padding-right: 1rem; padding-bottom: 0.4rem; }
   .study-choices { grid-template-columns: 1fr; }
-  .study-session-head { grid-template-columns: minmax(0, 1fr) auto; }
-  .study-session-head .study-progress { grid-row: 2; grid-column: 1; }
-  .study-session-head .details { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+  .study-session-head { grid-template-columns: auto minmax(0, 1fr); }
+  .study-session-head > div:first-child { grid-column: 1 / -1; }
+  .study-session-head .study-progress { grid-row: 2; grid-column: 1; align-self: center; }
+  .study-session-head .study-session-actions { grid-row: 2; grid-column: 2; align-self: center; }
   .study-card { min-height: 15rem; max-height: 52vh; padding: 1.1rem 1rem 1.2rem; }
   .study-card:not(.is-flip) { min-height: 5.5rem; max-height: 30vh; }
   .study-pic.is-card { max-height: 26vh; }

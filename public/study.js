@@ -27,6 +27,7 @@
   const LONG_ANSWER = 80;
   const TOAST_MS = 8000;
   const MODE_NAMES = { flip: "Flip", type: "Type the answer", mc: "Multiple choice" };
+  const FILTER_NAMES = { missed: "Missed only", starred: "Starred only" };
   const MODE_INFO = {
     flip: "See one side, flip to check yourself, then mark Missed or Got it.",
     type: "Type the other side. Small typos, capitals, and accents are forgiven.",
@@ -79,7 +80,7 @@
   let newDeckOpen = false;
   let editCardId = null;
   let paste = { open: false, text: "", divider: "auto", custom: "" };
-  let missedOnly = false;
+  let cardFilter = "all";
   let editDeckId = null;
   let deckQuery = "";
   let cardQuery = "";
@@ -465,6 +466,7 @@
     const backImage = imageRef(raw.backImage);
     if (frontImage) card.frontImage = frontImage;
     if (backImage) card.backImage = backImage;
+    if (raw.starred === true) card.starred = true;
     return card;
   }
 
@@ -882,12 +884,14 @@
     let learning = 0;
     let known = 0;
     let missed = 0;
+    let starred = 0;
     deck.cards.forEach((card) => {
       if (card.level >= 4) known += 1;
       else learning += 1;
       if (card.level === 1) missed += 1;
+      if (card.starred) starred += 1;
     });
-    return { learning, known, missed };
+    return { learning, known, missed, starred };
   }
 
   function sideText(card, side) {
@@ -896,9 +900,10 @@
     return card[side === "front" ? "frontImage" : "backImage"] ? "[Picture]" : "";
   }
 
-  function makeCard(front, back, level, frontImage, backImage) {
+  function makeCard(front, back, level, frontImage, backImage, starred) {
     const card = { id: uid(), front, back, level: clampLevel(level) };
     setCardImages(card, frontImage, backImage);
+    if (starred) card.starred = true;
     return card;
   }
 
@@ -923,7 +928,7 @@
     editCardId = null;
     editDeckId = null;
     paste = { open: false, text: "", divider: "auto", custom: "" };
-    missedOnly = false;
+    cardFilter = "all";
     setNotice("");
     render();
     window.scrollTo({ top: 0 });
@@ -1029,6 +1034,20 @@
     });
     if (ok) confirmPictures([frontImage, backImage]);
     return ok;
+  }
+
+  function toggleStar(deckId, cardId) {
+    let starred = false;
+    const ok = commit(() => {
+      const card = findCard(deckId, cardId);
+      if (!card) return "That card is gone.";
+      starred = !card.starred;
+      if (starred) card.starred = true;
+      else delete card.starred;
+      return true;
+    });
+    if (ok) render();
+    return ok ? starred : null;
   }
 
   function removeCard(deckId, cardId) {
@@ -1311,8 +1330,9 @@
           return;
         }
         const level = Number.isInteger(card.level) && card.level >= 1 && card.level <= 5 ? card.level : null;
-        if (level != null) hasProgress = true;
-        cards.push({ front, back, level, frontImage, backImage });
+        const starred = card.starred === true;
+        if (level != null || starred) hasProgress = true;
+        cards.push({ front, back, level, starred, frontImage, backImage });
       });
       return {
         name: String(raw.name ?? "").trim().slice(0, MAX.name) || "Imported deck",
@@ -1360,6 +1380,7 @@
     let openId = null;
     const ok = commit(() => {
       const levelOf = (card) => (keepProgress && card.level != null ? card.level : 1);
+      const starOf = (card) => keepProgress && card.starred === true;
       if (target === "new") {
         if (data.decks.length + incoming.length > MAX.decks) return `That would make more than ${MAX.decks} decks. Remove some first.`;
         const made = [];
@@ -1374,7 +1395,7 @@
               return;
             }
             seen.add(key);
-            cards.push(makeCard(card.front, card.back, levelOf(card), card.frontImage, card.backImage));
+            cards.push(makeCard(card.front, card.back, levelOf(card), card.frontImage, card.backImage, starOf(card)));
           });
           if (cards.length > MAX.cards) return `“${deck.name}” has more than 2,000 cards, the most a deck holds.`;
           const next = makeDeck(uniqueName(deck.name), deck.label, cards);
@@ -1402,7 +1423,7 @@
             return;
           }
           seen.add(key);
-          toAdd.push(makeCard(card.front, card.back, levelOf(card), card.frontImage, card.backImage));
+          toAdd.push(makeCard(card.front, card.back, levelOf(card), card.frontImage, card.backImage, starOf(card)));
         });
       });
       if (deck.cards.length + toAdd.length > MAX.cards) return "This deck is full. A deck holds up to 2,000 cards.";
@@ -1468,7 +1489,10 @@
         label: deck.label,
         cards: deck.cards.map((card) => {
           const out = { front: card.front, back: card.back };
-          if (withProgress) out.level = card.level;
+          if (withProgress) {
+            out.level = card.level;
+            if (card.starred) out.starred = true;
+          }
           ["front", "back"].forEach((side) => {
             const ref = cardImage(card, side);
             if (ref && media[ref.id]) {
@@ -1545,7 +1569,7 @@
     heading.textContent = deck ? "Download deck" : "Download decks";
     let format = "json";
     const progress = h("input", { type: "checkbox", checked: true });
-    const progressRow = h("label", { class: "study-check" }, progress, h("span", { text: "Include learning levels" }));
+    const progressRow = h("label", { class: "study-check" }, progress, h("span", { text: "Include learning levels and stars" }));
     const pictures = h("input", { type: "checkbox", checked: true });
     const picturesText = h("span");
     const picturesRow = h("label", { class: "study-check", hidden: true }, pictures, picturesText);
@@ -1706,7 +1730,7 @@
       targetDeck.checked = true;
     });
     const keepProgress = h("input", { type: "checkbox" });
-    const progressRow = h("label", { class: "study-check", hidden: true }, keepProgress, h("span", { text: "Keep progress from file" }));
+    const progressRow = h("label", { class: "study-check", hidden: true }, keepProgress, h("span", { text: "Keep progress and stars from file" }));
     const targetBox = h(
       "fieldset",
       { class: "study-targets", hidden: true },
@@ -2187,7 +2211,7 @@
       )
     );
 
-    const pool = missedOnly ? c.missed : deck.cards.length;
+    const pool = cardFilter === "missed" ? c.missed : cardFilter === "starred" ? c.starred : deck.cards.length;
     const idleText = `Point at a mode to see how it works, then click to start. Rounds have up to ${ROUND_SIZE} cards.`;
     const modeDesc = h("p", { class: "study-mode-desc", "aria-hidden": "true", text: idleText });
     const modeButtons = [];
@@ -2198,7 +2222,7 @@
     const startButton = (mode) => {
       let blocker = "";
       if (!deck.cards.length) blocker = "Add a card first.";
-      else if (!pool) blocker = "No missed cards right now.";
+      else if (!pool) blocker = cardFilter === "starred" ? "No starred cards yet." : "No missed cards right now.";
       else if (mode === "mc" && deck.cards.length < 4) blocker = `Needs at least 4 cards. This deck has ${plural(deck.cards.length, "card")}.`;
       const desc = blocker ? `${MODE_INFO[mode]} ${blocker}` : MODE_INFO[mode];
       const descId = `study-mode-desc-${mode}`;
@@ -2217,7 +2241,7 @@
               describe(button);
               return;
             }
-            startRound(deck.id, mode, { missedOnly });
+            startRound(deck.id, mode, { filter: cardFilter });
           },
           onmouseenter: () => describe(button),
           onmouseleave: () => describe(modeButtons.find((other) => other === document.activeElement && other.matches(":focus-visible")) || null),
@@ -2232,7 +2256,8 @@
     };
     const studyNotes = [];
     if (!deck.cards.length) studyNotes.push("Add a card to start studying.");
-    else if (missedOnly && !c.missed) studyNotes.push("No missed cards right now. Missed cards are the ones at level 1.");
+    else if (cardFilter === "missed" && !c.missed) studyNotes.push("No missed cards right now. Missed cards are the ones at level 1.");
+    else if (cardFilter === "starred" && !c.starred) studyNotes.push("No starred cards yet. Star a card in the list below or during a round.");
     wrap.append(
       h(
         "section",
@@ -2246,10 +2271,11 @@
             [
               ["all", "All"],
               ["missed", `Missed only (${c.missed.toLocaleString()})`],
+              ["starred", `Starred only (${c.starred.toLocaleString()})`],
             ],
-            missedOnly ? "missed" : "all",
+            cardFilter,
             (value) => {
-              missedOnly = value === "missed";
+              cardFilter = value;
               render();
             }
           ),
@@ -2357,6 +2383,28 @@
     });
     draw();
     return wrap;
+  }
+
+  function starButton(deck, card, inRound) {
+    const on = Boolean(card.starred);
+    const what = sideText(card, "front").slice(0, 40);
+    return h(
+      "button",
+      {
+        class: inRound ? `details study-star${on ? " is-on" : ""}` : `study-link study-star${on ? " is-on" : ""}`,
+        type: "button",
+        "data-star": card.id,
+        "aria-pressed": on ? "true" : "false",
+        "aria-label": inRound ? "Star this card" : `Star card ${what}`,
+        title: on ? "Starred. Click to unstar." : "Star this card",
+        onclick: () => {
+          pendingFocus = inRound ? ".study-session-head .study-star" : `[data-star="${card.id}"]`;
+          toggleStar(deck.id, card.id);
+        },
+      },
+      h("span", { class: "study-star-icon", "aria-hidden": "true", text: on ? "\u2605" : "\u2606" }),
+      inRound ? h("span", { text: on ? "Starred" : "Star" }) : null
+    );
   }
 
   function renderAddCards(deck) {
@@ -2578,6 +2626,7 @@
           h(
             "div",
             { class: "study-card-tools" },
+            starButton(deck, card, false),
             h("span", { class: `study-level${card.level >= 4 ? " is-known" : ""}`, text: `Level ${card.level}` }),
             h("button", {
               class: "study-link",
@@ -2656,7 +2705,7 @@
       const pool = deck.cards.filter((card) => ids.has(card.id));
       picks = prefs.shuffle ? shuffled(pool) : pool;
     } else {
-      const pool = options.missedOnly ? deck.cards.filter((card) => card.level === 1) : deck.cards;
+      const pool = deck.cards.filter((card) => (options.filter === "missed" ? card.level === 1 : options.filter === "starred" ? card.starred : true));
       picks = weightedPick(pool, ROUND_SIZE, prefs.shuffle, deck.cards);
     }
     if (!picks.length) {
@@ -2667,7 +2716,7 @@
       deckId,
       mode,
       start: prefs.start,
-      missedOnly: Boolean(options.missedOnly),
+      filter: options.ids ? "all" : options.filter || "all",
       queue: picks.map((card) => card.id),
       pos: 0,
       results: new Map(),
@@ -2826,11 +2875,11 @@
         h(
           "div",
           null,
-          h("p", { class: "eyebrow", text: `${MODE_NAMES[session.mode]}${session.missedOnly ? " · Missed only" : ""}` }),
+          h("p", { class: "eyebrow", text: `${MODE_NAMES[session.mode]}${FILTER_NAMES[session.filter] ? ` · ${FILTER_NAMES[session.filter]}` : ""}` }),
           h("h2", { class: "study-session-title", text: deck.name })
         ),
         h("p", { class: "study-progress", text: `Card ${session.pos + 1} of ${session.queue.length}` }),
-        h("button", { class: "details", type: "button", text: "End round", onclick: finishRound })
+        h("div", { class: "study-session-actions" }, starButton(deck, card, true), h("button", { class: "details", type: "button", text: "End round", onclick: finishRound }))
       )
     );
     const bar = h("div", { class: "study-bar" });
@@ -3076,7 +3125,7 @@
         missedCards.length && canMc
           ? h("button", { class: "watch", type: "button", text: "Study missed cards", onclick: () => startRound(deck.id, mode, { ids: missedCards.map((card) => card.id) }) })
           : null,
-        canMc ? h("button", { class: missedCards.length ? "details" : "watch", type: "button", text: "New round", onclick: () => startRound(deck.id, mode, { missedOnly: session.missedOnly }) }) : null,
+        canMc ? h("button", { class: missedCards.length ? "details" : "watch", type: "button", text: "New round", onclick: () => startRound(deck.id, mode, { filter: session.filter }) }) : null,
         h(
           "button",
           {
