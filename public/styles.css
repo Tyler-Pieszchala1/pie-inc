@@ -759,6 +759,8 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
 .study-card-front .study-pic, .study-card-back .study-pic, .study-missed-list .study-pic { margin-bottom: 0.35rem; }
 .study-feedback .study-pic { margin-top: 0.2rem; }
 .study-pic-missing { display: inline-block; width: fit-content; padding: 0.35rem 0.6rem; border: 1px dashed var(--line); border-radius: 0.6rem; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.8rem; }
+.study-keys { line-height: 1.9; }
+.study-kbd { display: inline-block; min-width: 1.6em; padding: 0 0.4rem; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 0.4rem; background: var(--card); color: var(--ink); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.78rem; font-weight: 600; line-height: 1.5; text-align: center; }
 @media (hover: none) { .study-keys { display: none; } }
 @media (max-width: 760px) {
   .study-row, .study-missed-list li { grid-template-columns: 1fr; }

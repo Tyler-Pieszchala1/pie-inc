@@ -2852,6 +2852,43 @@
   let swipeStart = null;
   let swallowClick = false;
 
+  function typeAnswerText(card) {
+    return sides(card).answerSide === "front" ? card.front : card.back;
+  }
+
+  function isLongAnswer(text) {
+    return !text || text.length > LONG_ANSWER || text.includes("\n");
+  }
+
+  const KEY_NAMES = { "→": "Right arrow", "←": "Left arrow" };
+
+  // Parts alternate between plain text and [key] arrays, e.g. [["Space"], " flips"].
+  function keyHint(...parts) {
+    return h(
+      "p",
+      { class: "study-hint study-keys" },
+      parts.map((part) =>
+        Array.isArray(part)
+          ? h("kbd", { class: "study-kbd", title: KEY_NAMES[part[0]] || null }, part[0], KEY_NAMES[part[0]] ? h("span", { class: "visually-hidden", text: ` (${KEY_NAMES[part[0]]})` }) : null)
+          : part
+      )
+    );
+  }
+
+  function checkTyped() {
+    const card = currentCard();
+    if (!card) return;
+    session.check = session.typed.trim() && closeEnough(session.typed, typeAnswerText(card)) ? "right" : "wrong";
+    pendingFocus = ".study-next";
+    render();
+  }
+
+  function revealTypeAnswer() {
+    session.revealed = true;
+    pendingFocus = ".study-got";
+    render();
+  }
+
   function flip() {
     if (!session || session.mode !== "flip") return;
     session.revealed = !session.revealed;
@@ -2930,7 +2967,7 @@
         swipeStart = null;
       });
       wrap.append(cardEl);
-      wrap.append(h("p", { class: "study-hint study-keys", text: "Tap the card or press Space to flip. Then 1 for Missed, 2 for Got it. Arrow keys move without marking." }));
+      wrap.append(keyHint(["Space"], " flips, then ", ["→"], " Got it or ", ["←"], " Missed. ", ["S"], " stars."));
       if (session.revealed) {
         bar.append(
           h("button", { class: "study-missed", type: "button", text: "Missed", onclick: () => answer(false) }),
@@ -2941,8 +2978,8 @@
       }
       if (!pendingFocus) pendingFocus = ".study-card";
     } else if (session.mode === "type") {
-      const answerText = s.answerSide === "front" ? card.front : card.back;
-      const long = !answerText || answerText.length > LONG_ANSWER || answerText.includes("\n");
+      const answerText = typeAnswerText(card);
+      const long = isLongAnswer(answerText);
       const cardEl = h(
         "div",
         { class: "study-card" },
@@ -2961,17 +2998,15 @@
             h("button", { class: "study-got", type: "button", text: "Got it", onclick: () => answer(true) })
           );
           pendingFocus = pendingFocus || ".study-got";
+          wrap.append(keyHint(["→"], " Got it or ", ["←"], " Missed. ", ["S"], " stars."));
         } else {
+          wrap.append(keyHint(["Space"], " shows the answer, then ", ["→"], " Got it or ", ["←"], " Missed. ", ["S"], " stars."));
           bar.append(
             h("button", {
               class: "watch study-bar-main",
               type: "button",
               text: "Show answer",
-              onclick: () => {
-                session.revealed = true;
-                pendingFocus = ".study-got";
-                render();
-              },
+              onclick: revealTypeAnswer,
             })
           );
           pendingFocus = pendingFocus || ".study-bar-main";
@@ -2992,9 +3027,7 @@
         });
         const check = () => {
           session.typed = input.value;
-          session.check = input.value.trim() && closeEnough(input.value, answerText) ? "right" : "wrong";
-          pendingFocus = ".study-next";
-          render();
+          checkTyped();
         };
         input.addEventListener("input", () => {
           session.typed = input.value;
@@ -3011,6 +3044,7 @@
         bar.classList.add("has-input");
         bar.append(input, h("button", { class: "watch", type: "button", text: "Check", onclick: check }));
         pendingFocus = pendingFocus || ".study-type-input";
+        wrap.append(keyHint(["Enter"], " checks your answer."));
       } else {
         const right = session.check === "right";
         const exact = session.typed.trim() === answerText.trim();
@@ -3025,6 +3059,7 @@
             !right && session.typed.trim() ? h("p", { class: "study-feedback-line" }, h("span", { text: "You typed: " }), h("span", { text: session.typed })) : null
           )
         );
+        wrap.append(keyHint(["Enter"], " goes to the next card. ", ["S"], " stars."));
         if (!right) bar.append(h("button", { class: "study-got", type: "button", text: "I was right", onclick: () => answer(true) }));
         bar.append(h("button", { class: "watch study-next", type: "button", text: "Next", onclick: () => answer(right) }));
       }
@@ -3073,8 +3108,8 @@
         bar.append(h("button", { class: "watch study-next", type: "button", text: "Next", onclick: () => answer(right) }));
         pendingFocus = pendingFocus || ".study-next";
       } else {
-        wrap.append(h("p", { class: "study-hint study-keys", text: "Press 1 to 4 to pick." }));
       }
+      wrap.append(picked >= 0 ? keyHint(["Enter"], " goes to the next card. ", ["S"], " stars.") : keyHint(["1"], " to ", ["4"], " picks an answer. ", ["S"], " stars."));
     }
     if (bar.childNodes.length) wrap.append(bar);
     return wrap;
@@ -3185,36 +3220,63 @@
     }
   }
 
+  function isTypingTarget(el) {
+    return Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable));
+  }
+
+  // Round shortcuts. Typing fields and open dialogs always win, and Space or Enter on a
+  // focused button keeps its normal click.
   document.addEventListener("keydown", (event) => {
     if (!session || view.name !== "session" || !studyVisible()) return;
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     if (document.querySelector("dialog[open]")) return;
     const target = event.target;
-    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+    if (isTypingTarget(target) || isTypingTarget(document.activeElement)) return;
+    const card = currentCard();
+    if (!card) return;
+    const key = event.key;
+    const onButton = Boolean(target && target.closest && target.closest("button, a[href], summary"));
+    const run = (action) => {
+      event.preventDefault();
+      if (!event.repeat) action();
+    };
+    if (key === "s" || key === "S") {
+      run(() => {
+        pendingFocus = document.activeElement && document.activeElement.matches(".study-card") ? ".study-card" : "";
+        toggleStar(session.deckId, card.id);
+      });
+      return;
+    }
+    const mark = (right) => {
+      pendingFocus = session.mode === "flip" ? ".study-card" : "";
+      answer(right);
+    };
     if (session.mode === "flip") {
-      if (event.key === " ") {
-        event.preventDefault();
-        flip();
-      } else if (event.key === "1" && session.revealed) {
-        event.preventDefault();
-        answer(false);
-      } else if (event.key === "2" && session.revealed) {
-        event.preventDefault();
-        answer(true);
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        pendingFocus = ".study-card";
-        moveTo(session.pos + 1);
-      } else if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        pendingFocus = ".study-card";
-        moveTo(session.pos - 1);
+      if (key === " " && !onButton) run(flip);
+      else if ((key === "ArrowRight" || key === "2") && session.revealed) run(() => mark(true));
+      else if ((key === "ArrowLeft" || key === "1") && session.revealed) run(() => mark(false));
+      else if (key === "ArrowRight" || key === "ArrowLeft") event.preventDefault();
+    } else if (session.mode === "type") {
+      if (isLongAnswer(typeAnswerText(card))) {
+        if (!session.revealed && (key === " " || key === "Enter") && !onButton) run(revealTypeAnswer);
+        else if (session.revealed && (key === "ArrowRight" || key === "2")) run(() => mark(true));
+        else if (session.revealed && (key === "ArrowLeft" || key === "1")) run(() => mark(false));
+      } else if (key === "Enter" && !onButton) {
+        if (session.check) run(() => answer(session.check === "right"));
+        else if (session.typed.trim()) run(checkTyped);
+        else {
+          const input = root.querySelector(".study-type-input");
+          if (input) run(() => input.focus());
+        }
       }
-    } else if (session.mode === "mc" && /^[1-4]$/.test(event.key)) {
-      const index = Number(event.key) - 1;
-      if (session.choices && index < session.choices.list.length) {
-        event.preventDefault();
-        pickChoice(index);
+    } else if (session.mode === "mc") {
+      const choices = session.choices;
+      if (!choices) return;
+      if (/^[1-4]$/.test(key) && choices.picked < 0) {
+        const index = Number(key) - 1;
+        if (index < choices.list.length) run(() => pickChoice(index));
+      } else if (key === "Enter" && choices.picked >= 0 && !onButton) {
+        run(() => answer(choices.list[choices.picked].right));
       }
     }
   });
