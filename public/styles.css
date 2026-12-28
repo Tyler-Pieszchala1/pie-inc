@@ -785,3 +785,29 @@ dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; fo
   .study-bar.has-input button { flex: 0 0 auto; }
   .study.has-session .study-toast { bottom: 5.5rem; }
 }
+.study-print { display: none; }
+@media print {
+  @page { margin: 12mm; }
+  html.study-printing, html.study-printing body { min-height: 0; background: none; }
+  html.study-printing body > :not(.study-print) { display: none !important; }
+  html.study-printing .study-print { display: block; color: var(--ink); }
+  .study-print-page { break-after: page; }
+  .study-print-page:last-child { break-after: auto; }
+  .study-print-caption { width: 176mm; margin: 0 auto 3mm; color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 8pt; }
+  .study-print-grid { display: grid; grid-template-columns: repeat(2, 88mm); grid-auto-rows: 60mm; width: 176mm; margin: 0 auto; border-top: 0.3mm dashed color-mix(in srgb, var(--ink) 45%, transparent); border-left: 0.3mm dashed color-mix(in srgb, var(--ink) 45%, transparent); }
+  .study-print-grid.is-fold { grid-template-columns: 176mm; }
+  .study-print-strip { display: grid; grid-template-columns: repeat(2, 88mm); break-inside: avoid; }
+  .study-print-card { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.5mm; box-sizing: border-box; padding: 7mm 5mm 5mm; overflow: hidden; border-right: 0.3mm dashed color-mix(in srgb, var(--ink) 45%, transparent); border-bottom: 0.3mm dashed color-mix(in srgb, var(--ink) 45%, transparent); background: var(--card); text-align: center; break-inside: avoid; }
+  .study-print-strip .study-print-card:first-child { border-right: 0.3mm dotted color-mix(in srgb, var(--ink) 70%, transparent); }
+  .study-print-side, .study-print-star { position: absolute; top: 2.5mm; font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 6.5pt; letter-spacing: 0.12em; text-transform: uppercase; }
+  .study-print-side { left: 3mm; color: var(--muted); }
+  .study-print-star { right: 3mm; color: var(--amber); }
+  .study-print-pic { display: block; min-height: 0; max-width: 100%; max-height: 32mm; width: auto; height: auto; object-fit: contain; }
+  .study-print-card.is-picture-only .study-print-pic { max-height: 46mm; }
+  .study-print-missing { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 7pt; }
+  .study-print-text { max-width: 100%; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .study-print-text.is-short { font-size: 18pt; }
+  .study-print-text.is-mid { font-size: 13pt; }
+  .study-print-text.is-long { font-size: 10pt; }
+  .study-print-text.is-xlong { font-size: 8pt; }
+}

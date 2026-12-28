@@ -1699,6 +1699,196 @@
     dialog.showModal();
   }
 
+  // Printing
+  const PRINT_PER_PAGE = { sides: 8, fold: 4 };
+  let printCleanup = null;
+
+  function printTextClass(text, withPicture) {
+    const length = text.length + (withPicture ? 30 : 0);
+    if (length <= 40) return "is-short";
+    if (length <= 120) return "is-mid";
+    if (length <= 260) return "is-long";
+    return "is-xlong";
+  }
+
+  async function printFace(card, side, options) {
+    const ref = options.pictures ? cardImage(card, side) : null;
+    const text = options.pictures ? (side === "front" ? card.front : card.back) : sideText(card, side);
+    const face = h(
+      "div",
+      { class: `study-print-card${ref && !text ? " is-picture-only" : ""}` },
+      h("span", { class: "study-print-side", text: side === "front" ? "Term" : "Definition" }),
+      side === "front" && options.stars && card.starred ? h("span", { class: "study-print-star", text: "\u2605 Starred" }) : null
+    );
+    if (ref) {
+      const url = await loadPicture(ref.id);
+      if (url) {
+        const img = h("img", { class: "study-print-pic", src: url, alt: pictureAlt(card, side), width: ref.width || null, height: ref.height || null });
+        face.append(img);
+        await img.decode().catch(() => {});
+      } else {
+        face.append(h("span", { class: "study-print-missing", text: "Picture not saved in this browser" }));
+      }
+    }
+    if (text) face.append(h("div", { class: `study-print-text ${printTextClass(text, Boolean(ref))}`, text }));
+    return face;
+  }
+
+  // Two-sided sheets put each page of backs in mirrored columns, so a long-edge flip
+  // lines every back up behind its front.
+  async function buildPrintSheet(deck, cards, options) {
+    const sheet = h("div", { class: "study-print", "aria-hidden": "true" });
+    const perPage = PRINT_PER_PAGE[options.layout];
+    const pages = Math.max(1, Math.ceil(cards.length / perPage));
+    const title = deck.label ? `${deck.name} · ${deck.label}` : deck.name;
+    const blank = () => h("div", { class: "study-print-card is-blank" });
+    for (let p = 0; p < pages; p += 1) {
+      const chunk = cards.slice(p * perPage, (p + 1) * perPage);
+      const count = pages > 1 ? `, sheet ${p + 1} of ${pages}` : "";
+      if (options.layout === "fold") {
+        const grid = h("div", { class: "study-print-grid is-fold" });
+        for (const card of chunk) {
+          grid.append(h("div", { class: "study-print-strip" }, await printFace(card, "front", options), await printFace(card, "back", options)));
+        }
+        sheet.append(h("section", { class: "study-print-page" }, h("p", { class: "study-print-caption", text: `${title}${count}. Cut out each strip, then fold along the dotted line.` }), grid));
+        continue;
+      }
+      const fronts = h("div", { class: "study-print-grid" });
+      const backs = h("div", { class: "study-print-grid" });
+      for (let i = 0; i < perPage; i += 2) {
+        const left = chunk[i];
+        const right = chunk[i + 1];
+        if (!left) break;
+        fronts.append(await printFace(left, "front", options), right ? await printFace(right, "front", options) : blank());
+        backs.append(right ? await printFace(right, "back", options) : blank(), await printFace(left, "back", options));
+      }
+      sheet.append(
+        h("section", { class: "study-print-page" }, h("p", { class: "study-print-caption", text: `${title}: fronts${count}. Cut along the dashed lines.` }), fronts),
+        h("section", { class: "study-print-page" }, h("p", { class: "study-print-caption", text: `${title}: backs${count}. Print on the back of the fronts page, flipping on the long edge.` }), backs)
+      );
+    }
+    return sheet;
+  }
+
+  function endPrint() {
+    if (printCleanup) printCleanup();
+  }
+
+  async function printDeck(deck, cards, options) {
+    endPrint();
+    const sheet = await buildPrintSheet(deck, cards, options);
+    const html = document.documentElement;
+    const theme = html.dataset.theme;
+    const media = window.matchMedia("print");
+    const onMedia = (event) => {
+      if (!event.matches) endPrint();
+    };
+    printCleanup = () => {
+      printCleanup = null;
+      window.removeEventListener("afterprint", endPrint);
+      media.removeEventListener("change", onMedia);
+      sheet.remove();
+      html.classList.remove("study-printing");
+      if (html.dataset.theme === "light" && theme !== "light") html.dataset.theme = theme;
+    };
+    document.body.append(sheet);
+    html.classList.add("study-printing");
+    html.dataset.theme = "light";
+    window.addEventListener("afterprint", endPrint);
+    media.addEventListener("change", onMedia);
+    window.print();
+  }
+
+  let printDialog = null;
+  function openPrint(deckId) {
+    const deck = findDeck(deckId);
+    if (!deck || !deck.cards.length) return;
+    if (!printDialog) printDialog = dialogShell("study-print-dialog", "Print cards");
+    const { dialog, body } = printDialog;
+    const starredCount = deck.cards.filter((card) => card.starred).length;
+    const pictureCount = deckPictureCount([deck]);
+    const options = { layout: "sides", which: "all", pictures: true, stars: true };
+    const seg = (label, items, current, onPick) => {
+      const buttons = [];
+      return h(
+        "div",
+        { class: "study-option" },
+        h("span", { class: "study-option-label", text: label }),
+        h(
+          "div",
+          { class: "study-seg", role: "group", "aria-label": label },
+          items.map(([value, text, disabled]) => {
+            const button = h("button", {
+              class: "segment",
+              type: "button",
+              "aria-pressed": String(value === current),
+              disabled: Boolean(disabled),
+              text,
+              onclick: () => {
+                buttons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+                onPick(value);
+              },
+            });
+            buttons.push(button);
+            return button;
+          })
+        )
+      );
+    };
+    const layoutNote = h("p", { class: "study-hint" });
+    const summary = h("p", { class: "study-note" });
+    const picturesBox = h("input", { type: "checkbox", checked: true });
+    const starsBox = h("input", { type: "checkbox", checked: true });
+    const starsRow = h("label", { class: "study-check", hidden: !starredCount }, starsBox, h("span", { text: "Mark starred cards with ★" }));
+    const printButton = h("button", { class: "watch", type: "button", text: "Print" });
+    const chosen = () => deck.cards.filter((card) => options.which === "all" || card.starred);
+    const sync = () => {
+      layoutNote.textContent = options.layout === "fold"
+        ? "Term and definition side by side, 4 cards to a page. Cut out each strip and fold it in half. Works on any printer."
+        : "Fronts on one page and backs on the next, 8 cards to a page. Print double-sided, flipping on the long edge, so each back lands behind its front.";
+      const n = chosen().length;
+      const pages = Math.ceil(n / PRINT_PER_PAGE[options.layout]) * (options.layout === "fold" ? 1 : 2);
+      summary.textContent = `${plural(n, "card")} on ${plural(pages, "page")}.`;
+      starsRow.hidden = !starredCount || options.which === "starred";
+    };
+    printButton.addEventListener("click", async () => {
+      const cards = chosen();
+      if (!cards.length) return;
+      options.pictures = !pictureCount || picturesBox.checked;
+      options.stars = starsBox.checked && options.which === "all";
+      printButton.disabled = true;
+      printButton.textContent = pictureCount && options.pictures ? "Getting pictures ready…" : "Preparing…";
+      try {
+        const current = findDeck(deck.id);
+        if (!current) return;
+        dialog.close();
+        await printDeck(current, cards.map((card) => current.cards.find((item) => item.id === card.id)).filter(Boolean), options);
+      } finally {
+        printButton.disabled = false;
+        printButton.textContent = "Print";
+      }
+    });
+    const picturesRow = h("label", { class: "study-check", hidden: !pictureCount }, picturesBox, h("span", { text: `Include ${plural(pictureCount, "picture")}` }));
+    body.replaceChildren(
+      seg("Layout", [["sides", "Two-sided"], ["fold", "Fold in half"]], options.layout, (value) => {
+        options.layout = value;
+        sync();
+      }),
+      layoutNote,
+      seg("Cards", [["all", `All (${deck.cards.length.toLocaleString()})`], ["starred", `Starred only (${starredCount.toLocaleString()})`, !starredCount]], options.which, (value) => {
+        options.which = value;
+        sync();
+      }),
+      starsRow,
+      picturesRow,
+      h("p", { class: "study-hint", hidden: !pictureCount, text: "Pictures print straight from this browser. Nothing is uploaded." }),
+      summary,
+      h("div", { class: "study-actions" }, printButton, h("button", { class: "details", type: "button", text: "Cancel", onclick: () => dialog.close() }))
+    );
+    sync();
+    dialog.showModal();
+  }
+
   let importDialog = null;
   function openImport(targetDeckId) {
     if (!importDialog) importDialog = dialogShell("study-import", "Add from file");
@@ -2323,6 +2513,7 @@
           "div",
           { class: "study-actions" },
           h("button", { class: "details", type: "button", text: "Download deck", disabled: !deck.cards.length, onclick: () => openDownload(deck.id) }),
+          h("button", { class: "details", type: "button", text: "Print cards", disabled: !deck.cards.length, onclick: () => openPrint(deck.id) }),
           h("button", { class: "details", type: "button", text: "Add from file", onclick: () => openImport(deck.id) }),
           h("button", { class: "details", type: "button", text: "Reset progress", disabled: !deck.cards.length, onclick: () => resetProgress(deck.id) }),
           h("button", { class: "study-danger", type: "button", text: "Remove deck", onclick: () => confirmRemoveDeck(deck.id) })
